@@ -1,0 +1,335 @@
+#!/usr/bin/env node
+// The fix gate: check the fixes of a round before any reviewer sees them.
+//
+// Usage:
+//   node gate.mjs begin <plan-id>    deterministic checks on the diff + context for the verifier
+//   node gate.mjs record <plan-id>   record the verifier's verdicts and say what happens next
+//
+// `begin` compares the plan as the reviewers saw it with the plan as it is now and reports:
+//   blocking  findings without a card, edits no card accounts for, cards that changed nothing,
+//             re-edits of text written by an earlier fix without "amends" or "reopens"
+//   advisory  fixes over the line budget, review history written into the plan,
+//             the same term still present elsewhere
+// With no blocking flag it writes the context for the cr-fix-verifier agent.
+
+import { existsSync, readFileSync } from 'node:fs';
+import { describeChange, renderHunk } from './lib/changes.mjs';
+import { gateContext } from './lib/context.mjs';
+import { provenance } from './lib/diff.mjs';
+import { GATE_MARKER, extractMarkedJson, needsCard } from './lib/findings.mjs';
+import { assemble, buildIndex, currentSources, loadSnapshot, saveSnapshot } from './lib/plan.mjs';
+import { AGENT_TYPES, lastRound, paths, requireState, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
+import { CliError, loadThresholds, parseArgs, runCli, upper, writeFileAtomic } from './lib/util.mjs';
+
+const HELP = `Usage:
+  node gate.mjs begin <plan-id>    check the fixes of the round, write the verifier's context
+  node gate.mjs record <plan-id>   record the verifier's verdicts`;
+
+const HISTORY_PROSE =
+  /\b(previous|earlier|prior|former)\s+(revision|round|version|draft)\b|\b(v\d+|round\s+\d+)\s+(said|claimed|stated|told|found|replaced|removed|introduced)\b|\bconverging-review round\b/i;
+
+/** For each line of the reviewed copy: the round in whose copy it first appeared. */
+function originRounds(root, planId, round) {
+  const chain = [];
+  let first = round;
+  for (let n = round; n >= 1; n--) {
+    const text = paths.plan(root, planId, n);
+    const meta = paths.planMeta(root, planId, n);
+    if (!existsSync(text) || !existsSync(meta)) break;
+    chain.unshift(loadSnapshot(text, meta).lines);
+    first = n;
+  }
+  const relative = provenance(chain);
+  // Lines of the oldest stored copy count as original text.
+  return Array.from(relative, value => (value === 1 ? 1 : first + value - 1));
+}
+
+function closeRound(state, round, stats, iterations) {
+  const cards = state.fixes.filter(fix => fix.round === round.n);
+  const count = disposition => cards.filter(card => card.disposition === disposition).length;
+  round.fixSummary = {
+    applied: count('applied'),
+    rejected: count('rejected'),
+    deferred: count('deferred'),
+    openQuestions: cards.filter(card => card.disposition === 'needs-user' && !card.answered && !card.userDecision).length,
+    addedLines: stats.addedLines,
+    replacedLines: stats.replacedLines,
+    refixLines: stats.refixLines,
+    hunks: stats.hunks,
+    gateIterations: iterations,
+  };
+  round.closed = true;
+  const summary = round.fixSummary;
+  if (summary.openQuestions > 0) {
+    return { next: 'ask-user', message: `${summary.openQuestions} question(s) to the user are still open. Ask them, record the answers with fix.mjs update, apply what follows from them, and run the gate again.` };
+  }
+  if (round.finalRound) {
+    return { next: 'converged', message: 'The last round had no blockers and its findings passed the fix gate. The review is complete.' };
+  }
+  if (summary.applied === 0) {
+    return { next: 'converged', message: 'No finding of this round survived verification, so the plan did not change. The review is complete.' };
+  }
+  return { next: 'next-round', message: `The fixes passed the gate. Start the next round: node begin.mjs --id ${state.planId}` };
+}
+
+runCli(() => {
+  const { positional, options } = parseArgs(process.argv.slice(2));
+  if (options.help || positional.length === 0) {
+    process.stdout.write(HELP + '\n');
+    return undefined;
+  }
+  const [command, planId] = positional;
+  const thresholds = loadThresholds();
+  const root = resolveStateRoot();
+  const state = requireState(root, planId);
+  const round = lastRound(state);
+  if (!round) throw new CliError(`no recorded round for "${planId}"`);
+  if (state.pending) throw new CliError(`round ${state.pending.n} is already open for "${planId}"; the gate belongs to a recorded round`);
+  const n = round.n;
+  round.gate = round.gate || { recorded: 0, history: [] };
+
+  if (command === 'begin') {
+    const cards = state.fixes.filter(fix => fix.round === n);
+    const findingsByUid = new Map((round.findings || []).map(finding => [finding.uid, finding]));
+    const blocking = [];
+    const advisory = [];
+
+    const carded = new Set(cards.flatMap(card => card.findings));
+    const uncarded = (round.findings || []).filter(finding => needsCard(finding, thresholds) && !carded.has(finding.uid));
+    if (uncarded.length > 0) blocking.push(`findings without a card: ${uncarded.map(finding => finding.uid).join(', ')}`);
+
+    const beforeText = paths.plan(root, planId, n);
+    const beforeMeta = paths.planMeta(root, planId, n);
+    if (!existsSync(beforeText) || !existsSync(beforeMeta)) throw new CliError(`the reviewed copy of round ${n} is missing: ${beforeText}`);
+    const before = loadSnapshot(beforeText, beforeMeta);
+    const beforeIndex = buildIndex(before);
+    const sources = currentSources(state);
+    const after = assemble(sources.files, sources.root);
+    const afterIndex = buildIndex(after);
+    const change = describeChange(before, beforeIndex, after, afterIndex, originRounds(root, planId, n));
+
+    // Attribute every hunk to the applied cards that name one of its places.
+    const applied = cards.filter(card => card.disposition === 'applied');
+    const hunksOf = new Map(applied.map(card => [card.id, []]));
+    const unattributed = [];
+    const strayPlaces = new Set();
+    const refixSeen = new Set();
+    for (const hunk of change.hunks) {
+      const covering = applied.filter(card => card.loci.some(locus => hunk.loci.includes(locus)));
+      // Every place a hunk touches must be named by some applied card: an edit to a neighbouring
+      // place must not ride along under a card that only names the place next to it.
+      const stray = hunk.loci.filter(locus => !applied.some(card => card.loci.includes(locus)));
+      if (covering.length === 0 || stray.length > 0) {
+        for (const locus of stray.length > 0 ? stray : ['(no place)']) strayPlaces.add(locus);
+        unattributed.push(renderHunk(hunk, 40));
+      }
+      if (covering.length === 0) continue;
+      for (const card of covering) hunksOf.get(card.id).push(hunk);
+
+      for (const entry of hunk.refix) {
+        const earlier = state.fixes.filter(fix => fix.round === entry.afterRound && fix.disposition === 'applied' && fix.loci.includes(entry.locus));
+        if (earlier.length === 0) continue;
+        const declared = covering.some(card => earlier.some(fix => fix.id === card.amends || fix.id === card.reopens));
+        const key = `${entry.locus}|${earlier.map(fix => fix.id).join(',')}`;
+        if (!declared && !refixSeen.has(key)) {
+          refixSeen.add(key);
+          blocking.push(
+            `re-edit of text written by ${earlier.map(fix => fix.id).join(', ')} (after round ${entry.afterRound}) at ${entry.locus}, covered by ${covering.map(card => card.id).join(', ')}: ` +
+              'set "amends" on the covering card if the earlier decision still holds, "reopens" if it is overturned (that takes a HIGH finding with evidence), or restore the text'
+          );
+        }
+      }
+    }
+    if (unattributed.length > 0) {
+      blocking.push(
+        `edit(s) that no applied card accounts for, at: ${[...strayPlaces].join(', ')} (${unattributed.length} hunk(s), listed under "unattributed"): ` +
+          'add the place to the "loci" of the card that made the edit (fix.mjs update), or undo the edit'
+      );
+    }
+
+    // Per-run details of each applied card; shown to the verifier, never stored in the ledger.
+    const details = new Map();
+    for (const card of applied) {
+      const hunks = hunksOf.get(card.id);
+      const detail = { flags: [], residue: [], diff: [] };
+      details.set(card.id, detail);
+      if (hunks.length === 0) {
+        blocking.push(`${card.id} is marked applied but nothing changed in ${card.loci.join(', ')}`);
+        continue;
+      }
+      const addedLines = hunks.reduce((sum, hunk) => sum + hunk.addedCount, 0);
+      const budget = thresholds.fixBudgetLines * Math.max(1, card.findings.length);
+      if (addedLines > budget) {
+        detail.flags.push(`over budget: ${addedLines} lines added for ${card.findings.length} finding(s), budget ${budget}`);
+        advisory.push(`${card.id} adds ${addedLines} lines for ${card.findings.length} finding(s) (budget ${budget}): a fix this size is a re-plan decision for the user`);
+      }
+      const prose = hunks.flatMap(hunk => hunk.added).filter(line => HISTORY_PROSE.test(line));
+      if (prose.length > 0) {
+        detail.flags.push('writes review history into the plan');
+        advisory.push(`${card.id} writes review history into the plan ("${prose[0].trim().slice(0, 100)}"): history belongs in the ledger`);
+      }
+      for (const term of card.terms || []) {
+        const needle = term.toLowerCase();
+        after.lines.forEach((line, i) => {
+          if (after.origin[i] === 0 || !line.toLowerCase().includes(needle)) return;
+          const locus = afterIndex.lineLocus[i];
+          if (locus && card.loci.includes(locus)) return;
+          const file = after.files.find(entry => i >= entry.start && i < entry.end);
+          detail.residue.push({ term, locus, file: file ? file.rel : '', line: after.origin[i], text: line.trim() });
+        });
+      }
+      if (detail.residue.length > 0) advisory.push(`${card.id}: ${detail.residue.length} other occurrence(s) of its terms outside its places`);
+      detail.diff = hunks.map(hunk => renderHunk(hunk));
+    }
+
+    const iteration = round.gate.recorded + 1;
+    const toVerify = cards.filter(card => card.disposition !== 'needs-user' && card.status !== 'settled');
+    const lastRun = round.gate.history[round.gate.history.length - 1];
+
+    // A repeat run checks a repair: tell the verifier what the previous run said about each card
+    // and what changed since the copy that run looked at.
+    let repair = null;
+    if (lastRun) {
+      const gatedText = paths.fixedPlan(root, planId, n, lastRun.iteration);
+      const gatedMeta = paths.fixedMeta(root, planId, n, lastRun.iteration);
+      if (existsSync(gatedText) && existsSync(gatedMeta)) {
+        const gated = loadSnapshot(gatedText, gatedMeta);
+        repair = describeChange(gated, buildIndex(gated), after, afterIndex, null);
+      }
+    }
+    const previousVerdict = card => {
+      for (let i = round.gate.history.length - 1; i >= 0; i--) {
+        const hit = round.gate.history[i].failed.find(entry => entry.card === card.id);
+        if (hit) return { iteration: round.gate.history[i].iteration, reason: hit.reason };
+      }
+      return null;
+    };
+    const repairDiff = card =>
+      repair && card.loci ? repair.hunks.filter(hunk => card.loci.some(locus => hunk.loci.includes(locus))).map(hunk => renderHunk(hunk)) : null;
+
+    if (toVerify.length === 0 && lastRun && lastRun.collateral.length > 0) {
+      blocking.push(
+        'the last gate run reported collateral defects and no card is back in the gate: record the repair on the card whose fix caused it (fix.mjs update), so the repair is verified'
+      );
+    }
+    const base = { ok: true, planId, round: n, iteration, stats: change.stats, blocking, advisory };
+
+    if (blocking.length > 0) {
+      return { ...base, next: 'resolve-blocking', unattributed, message: 'Resolve every blocking flag (fix.mjs add / update, or edit the plan), then run gate.mjs begin again. The verifier is not dispatched yet.' };
+    }
+    if (toVerify.length === 0) {
+      const outcome = closeRound(state, round, change.stats, round.gate.recorded);
+      saveState(root, state);
+      return { ...base, ...outcome, fixSummary: round.fixSummary };
+    }
+    if (iteration > thresholds.gateMaxIterations) {
+      return {
+        ...base,
+        next: 'escalate',
+        failed: toVerify.map(card => ({ card: card.id, reason: card.gateReason || 'not verified' })),
+        message: `The fix gate was run ${thresholds.gateMaxIterations} time(s) and these cards still do not pass. Ask the user: restore the original text for them, keep them as they are at risk, or stop. Record the ruling on each card with fix.mjs update ("userDecision": "..."; when the text was restored, also change the disposition to "deferred"), then run gate.mjs begin again.`,
+      };
+    }
+
+    const afterFile = paths.fixedPlan(root, planId, n, iteration);
+    saveSnapshot(afterFile, paths.fixedMeta(root, planId, n, iteration), after);
+    const contextFile = paths.gateContext(root, planId, n, iteration);
+    const outputFile = paths.gateOutput(root, planId, n, iteration);
+    writeFileAtomic(
+      contextFile,
+      gateContext({
+        state,
+        round: n,
+        iteration,
+        maxIterations: thresholds.gateMaxIterations,
+        beforeFile: beforeText,
+        afterFile,
+        cards: toVerify.map(card => {
+          const previous = previousVerdict(card);
+          return { ...card, ...(details.get(card.id) || {}), previous, repairDiff: previous ? repairDiff(card) : null };
+        }),
+        findingsByUid,
+        blocking,
+        advisory,
+        unattributed,
+        stats: change.stats,
+        previousCollateral: lastRun ? lastRun.collateral : [],
+        projectRoot: resolveProjectRoot(),
+        sourceRoot: sources.root,
+        sourceFiles: after.files.map(file => file.rel),
+      })
+    );
+    round.gate.pending = { iteration, cards: toVerify.map(card => card.id), stats: change.stats };
+    saveState(root, state);
+    return {
+      ...base,
+      next: 'dispatch',
+      verifier: {
+        agentType: AGENT_TYPES.gate,
+        prompt: `Converging Review fix gate, round ${n}, iteration ${iteration}. Your context block (the cards to verify, their diffs, the output contract) is in ${contextFile}. Read ALL of it, verify every card against the diff and the real artefacts, and end with the JSON marker block it specifies.`,
+        saveOutputTo: outputFile,
+      },
+      cardsToVerify: toVerify.map(card => card.id),
+      message: `Dispatch ONE ${AGENT_TYPES.gate} agent with this prompt, save its final JSON block to saveOutputTo, then run: node gate.mjs record ${planId}`,
+    };
+  }
+
+  if (command === 'record') {
+    const pending = round.gate.pending;
+    if (!pending) throw new CliError(`no gate iteration is open for "${planId}"; run gate.mjs begin first (and resolve its blocking flags)`);
+    const outputFile = paths.gateOutput(root, planId, n, pending.iteration);
+    const redispatch = reason =>
+      new CliError(reason, 3, { redispatch: ['gate'], next: 'Dispatch the fix verifier again with the same prompt, save its output, run gate.mjs record again.' });
+    if (!existsSync(outputFile)) throw redispatch(`verifier output not found: ${outputFile}`);
+    const parsed = extractMarkedJson(readFileSync(outputFile, 'utf-8'), GATE_MARKER);
+    if (!parsed.value || !Array.isArray(parsed.value.cards)) {
+      throw redispatch(`the verifier output has no usable "${GATE_MARKER}" JSON block${parsed.error ? ` (${parsed.error})` : ''}`);
+    }
+    const verdicts = new Map(parsed.value.cards.map(entry => [String(entry.card || entry.fix || '').toLowerCase(), entry]));
+    const missing = pending.cards.filter(id => !verdicts.has(id.toLowerCase()));
+    if (missing.length > 0) throw redispatch(`the verifier gave no verdict for: ${missing.join(', ')}`);
+
+    const failed = [];
+    for (const id of pending.cards) {
+      const card = state.fixes.find(fix => fix.id === id);
+      const entry = verdicts.get(id.toLowerCase());
+      if (upper(entry.verdict) === 'PASS') {
+        card.status = 'settled';
+        delete card.gateReason;
+      } else {
+        card.status = 'failed';
+        card.gateReason = String(entry.reason || 'no reason given').trim();
+        failed.push({ card: id, reason: card.gateReason });
+      }
+    }
+    const collateral = (Array.isArray(parsed.value.collateral) ? parsed.value.collateral : [])
+      .filter(item => item && (item.issue || item.locus))
+      .map(item => ({ locus: String(item.locus || ''), issue: String(item.issue || '').trim() }));
+
+    round.gate.recorded = pending.iteration;
+    round.gate.history.push({ iteration: pending.iteration, at: new Date().toISOString(), failed, collateral, stats: pending.stats });
+    round.gate.pending = null;
+
+    const base = { ok: true, planId, round: n, iteration: pending.iteration, passed: pending.cards.length - failed.length, failed, collateral };
+    if (failed.length === 0 && collateral.length === 0) {
+      const outcome = closeRound(state, round, pending.stats, pending.iteration);
+      saveState(root, state);
+      return { ...base, ...outcome, fixSummary: round.fixSummary };
+    }
+    saveState(root, state);
+    if (pending.iteration < thresholds.gateMaxIterations) {
+      return {
+        ...base,
+        next: 'repair',
+        message: `Repair the failed cards and the collateral defects now: edit the plan, record what changed with fix.mjs update (this puts the card back in the gate), then run gate.mjs begin ${planId} again. A collateral defect is repaired under the card whose fix caused it.`,
+      };
+    }
+    return {
+      ...base,
+      next: 'escalate',
+      message: `The fix gate was run ${thresholds.gateMaxIterations} time(s) and the fixes still do not pass. Ask the user: restore the original text for the failed cards, keep them as they are at risk, or stop. Record the ruling on each card with fix.mjs update ("userDecision": "..."; when the text was restored, also change the disposition to "deferred"), then run gate.mjs begin again.`,
+    };
+  }
+
+  throw new CliError(`unknown command "${command}"\n${HELP}`);
+});

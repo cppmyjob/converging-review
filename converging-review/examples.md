@@ -6,6 +6,9 @@
 - Example 3: Auto-rejected scope creep
 - Example 4: Cap-overflow round (AV produces 7 HIGHs)
 - Example 5: Novelty-stall escape (round 5 with 3 fresh-locus HIGHs)
+- Example 6: A finding becomes a fix card and passes the gate
+- Example 7: An unverified fix is caught by the gate, not by the next round
+- Example 8: Relitigation versus a legitimate reopening
 
 ---
 
@@ -47,6 +50,24 @@ Why this is HIGH and not MED:
 - Plan quote is verbatim with file:line reference.
 - All 4 tests pass without context guesses.
 - Decoupled revision (opposite-prior re-check) cannot dismiss it as scope creep — the fallback IS the documented escape route, and its non-functionality is provable.
+
+The same finding in the JSON marker block — the only form the orchestrator reads:
+
+```json
+{
+  "id": "AV-1",
+  "locus": ["step-4"],
+  "section": "SKILL.md Step 4, dispatch fallback",
+  "test": "Claim-unresolvable",
+  "confidence": "HIGH",
+  "bucket": "MUST-FIX",
+  "claim": "The fallback dispatches a subagent from inside a subagent, which Claude Code does not allow.",
+  "quote": "fall back to using the agent files via @-mentions inside a generic general-purpose Agent call",
+  "evidence": ["code.claude.com/docs/en/sub-agents — \"Subagents cannot spawn other subagents.\""],
+  "fix": "Replace the fallback with a hard error telling the user to relaunch the session.",
+  "reopens": null
+}
+```
 
 ---
 
@@ -114,11 +135,11 @@ Orchestrator post-processing applies caps (AV cap = 5):
 - shouldDefer = [AV-6 (capOverflow=true, originalBucket=MUST-FIX), AV-7 (capOverflow=true)]
 - capOverflowAgents = [{ agent: "av", count: 2 }]
 
-Cap-overflow guard fires (count > 0 for AV):
-- Orchestrator raises CLARIFICATION: "Detected cap-overflow 2 findings (agent av) — convergence metrics include them but the user-visible MUST-FIX bucket is truncated; manual sanity-check or scope reduction to MVP recommended."
-- Convergence metrics (P-index, Jaccard) STILL count AV-6 and AV-7 (cap-overflow doesn't hide work from the trajectory tracker).
+Cap-overflow is reported (count > 0 for AV):
+- `record.mjs` prints a warning: "av: 2 MUST-FIX finding(s) over the cap were moved to SHOULD-DEFER; they still count as blockers". Tell the user: the visible MUST-FIX bucket is truncated, a manual sanity check or a scope reduction to MVP is worth considering.
+- Counts and convergence metrics (P-index, Jaccard, recurrence) STILL count AV-6 and AV-7 as blockers (cap-overflow doesn't hide work from the trajectory tracker), and both get a fix card like any other finding.
 
-If AV cap-overflow ≥ 3 AND in-bucket MUST-FIX = 0, orchestrator pre-empts auto-ExitPlanMode (the apparent zero-MUST-FIX is fake, hidden by truncation).
+If AV cap-overflow ≥ 3 AND in-bucket MUST-FIX = 0, the verdict asks the user instead of reporting a clean round (the apparent zero-MUST-FIX is fake, hidden by truncation).
 
 ---
 
@@ -134,16 +155,94 @@ Round 5 of a plan that has been "fixed" 4 times. Trajectory:
 | 4 | 1 | (Step 2, Common-case) | NO |
 | 5 | 1 | (Step 7, Claim-unresolvable) | NO |
 
-Orchestrator's metrics.mjs computes:
+`record.mjs` computes:
 - Round ≥ 5: ✓
 - Last 3 rounds (3, 4, 5) each produced ≥1 HIGH MUST-FIX: ✓
-- Each of those HIGHs has intersection-key NOT seen in any prior round: ✓
+- Each of those rounds has a key NOT seen in any earlier round: ✓
 - Result: noveltyStall = TRUE.
 
-Verdict: novelty-stall escape branch fires.
-- Decision: novelty-stall-escape
-- Message: "Novelty-stall detected (3 consecutive rounds with fresh-locus HIGH MUST-FIX)."
-- AskUserQuestion options: scope-reduce-to-MVP / change-approach / accept-with-backlog / continue-one-more-round-at-risk
-- Default at silence: halt-no-exit-marked-novelty-stall-forced-continuation
+Verdict: the novelty-stall guard fires.
+- `decision: "ask"`, `reason: "novelty-stall-escape"`
+- Message: "Novelty-stall: each of the last 3 rounds produced a blocker at a place never flagged before."
+- AskUserQuestion options: scope-reduce-to-MVP / change-approach / stop-and-keep-backlog / continue-one-more-round-at-risk
+- Default on silence: halt (stop without declaring the plan ready)
 
 This catches plans that are "productive" (each round closes the previous bug) but never actually converge — every fix introduces a fresh bug at a new locus. The plan is producing motion without progress; user must decide whether to scope down or accept the backlog.
+
+The opposite pattern has its own guard: when the SAME place gets a blocker in three different rounds, the verdict is `reason: "recurring-locus"` — that place needs a decision, not a fourth patch.
+
+---
+
+## Example 6 — A finding becomes a fix card and passes the gate
+
+Round 1, finding `r1.AV-1` (HIGH MUST-FIX) at `tasks#1.2` and `design#d2`: the plan tells the implementer to unlock the form in `UploadForm.onError`, and the class has no such handler.
+
+Fix phase:
+
+1. **Verify.** Open `src/UploadForm.ts`: line 41 declares `onFailure(error)`. The claim holds.
+2. **Ripple.** `ripple.mjs <plan-id> --term "onError"` → two hits: `tasks#1.2` and `design#d2`. Both are changed.
+3. **Patch.** In both places `onError` is replaced by `onFailure`. Nothing is added next to it.
+4. **Card.**
+
+```json
+[{"findings": ["r1.AV-1"], "disposition": "applied",
+  "loci": ["tasks#1.2", "design#d2"],
+  "decision": "Task 1.2 and D2 name the real hook, UploadForm.onFailure.",
+  "evidence": ["src/UploadForm.ts:41 — onFailure(error) {"],
+  "terms": ["onError"]}]
+```
+
+Gate: `gate.mjs begin` finds two hunks, both in places the card names, no flags → `next: "dispatch"`. The verifier opens `src/UploadForm.ts:41`, confirms the name, searches the plan for a leftover `onError`, finds none → `{"card": "F-1", "verdict": "PASS", ...}`. `gate.mjs record` → `next: "next-round"`.
+
+Round 2 reviewers see in their context block:
+
+```
+- [F-1 · round 1 · applied] `tasks#1.2`, `design#d2` — Task 1.2 and D2 name the real hook, UploadForm.onFailure. — evidence: src/UploadForm.ts:41 — onFailure(error) {
+```
+
+---
+
+## Example 7 — An unverified fix is caught by the gate, not by the next round
+
+Finding: "task 2.1 does not say how the test makes an upload fail". The fixer writes into task 2.1: "make the upload fail by throwing from `UploadClient.send`" — a statement about the code that nobody checked.
+
+Without a gate, the next round's Artefact Verifier opens the code, sees that `send` catches its own exceptions and returns an error result, and raises a new HIGH MUST-FIX: the test would pass without the failure path ever running. One whole round — four reviewers over the entire plan — was spent finding a defect the fix itself introduced.
+
+With the gate, the verifier checks rule 2 ("every claim it writes is true") on the diff of that one card, opens the same code, and answers:
+
+```json
+{"card": "F-7", "verdict": "FAIL", "reason": "src/UploadClient.ts:88-97 — send() catches its own exceptions and returns an error result, so throwing there does not fail the upload."}
+```
+
+`gate.mjs record` → `next: "repair"`. The fixer names a point that does propagate, records it with `fix.mjs update`, and the gate runs once more. The reviewers of the next round never see the wrong version.
+
+---
+
+## Example 8 — Relitigation versus a legitimate reopening
+
+Ledger entry from round 1:
+
+```
+- [F-1 · round 1 · applied] `tasks#1.2`, `design#d2` — Task 1.2 and D2 name the real hook, UploadForm.onFailure. — evidence: src/UploadForm.ts:41
+```
+
+Round 2, the Lawyer writes:
+
+```json
+{"id": "LC-1", "locus": ["tasks#1.2"], "confidence": "MED", "bucket": "SHOULD-DEFER",
+ "claim": "onFailure would read better as onError.", "evidence": [], "reopens": "F-1"}
+```
+
+An opinion about settled text, no evidence → `record.mjs` sets its bucket to `REJECTED-RELITIGATION`. It is kept in the state for the record and nothing is done with it.
+
+Round 2, the Debugger writes:
+
+```json
+{"id": "CM-1", "locus": ["tasks#1.2"], "confidence": "HIGH", "bucket": "MUST-FIX",
+ "claim": "onFailure runs on every failed attempt, so the form unlocks before the last retry.",
+ "evidence": ["src/UploadForm.ts:44 — called on every failed attempt"], "reopens": null}
+```
+
+A different defect in the same place: a normal finding. Its fix touches the line F-1 wrote, so the gate demands a declaration, and the card says `"amends": "F-1"` — the hook name F-1 decided still stands, the sentence around it changes.
+
+Had the Debugger shown that `onFailure` itself is the wrong hook, the finding would carry `"reopens": "F-1"` with the artefact line as evidence, and the card would carry `"reopens": "F-1"` too.

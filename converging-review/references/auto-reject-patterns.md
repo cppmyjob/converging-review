@@ -52,4 +52,4 @@ For skill / prompt / document plans, equivalent reject patterns:
 
 ## Already-addressed concerns
 
-Per Test 4 (Not-already-addressed), concerns already addressed in any prior v-section of the Changelog → reject. Reformulation of an accepted fix in different wording → reject.
+Per Test 4 (Not-already-addressed), concerns already answered by an entry of the settled-decisions ledger → reject. Reformulation of an accepted fix in different wording → reject. Rewording or polish of text a settled fix wrote → reject.

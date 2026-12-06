@@ -25,12 +25,12 @@ The concern is a blocker only if discovery during implementation forces a re-pla
 
 ### Test 4 — Not-already-addressed
 
-Re-read the plan's Changelog / v-sections. A concern already addressed in any prior version → NOT a finding. Reformulating an accepted fix → NOT a finding. Empty Changelog (round 1) → auto-pass.
+Read the "Settled decisions (ledger)" section of the context block: what earlier rounds decided, with the evidence behind each decision. A concern an entry already answers → NOT a finding. Reformulating an accepted fix → NOT a finding. Reopening an entry takes a HIGH finding with evidence that the entry is wrong, named in `reopens`. Empty ledger (round 1) → auto-pass.
 
 ### Fallbacks
 
 - No "Context" section → Test 1 disabled, cr-completeness agent disabled (see edge-cases.md → Agent-read).
-- Empty Changelog → Test 4 auto-passes.
+- Empty ledger (round 1) → Test 4 auto-passes.
 
 ## Confidence levels
 
