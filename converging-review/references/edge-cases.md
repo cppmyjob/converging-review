@@ -92,6 +92,49 @@ Key = `(locus id, triggered test)`. A finding with several loci or several tests
 
 Each finding is counted once, under its own reviewer. Findings that name exactly the same places form one fix group (`fixPlan.groups`) and get one patch and one card. Groups that share only some places are linked through `overlaps` and decided together; they are not merged, because a chain of shared places would pull a whole small plan into one group.
 
+### Progress report
+
+`record.mjs` (after the review of a round) and `gate.mjs` (when the round closes) return it as `progress`; `state.mjs progress <plan-id>` prints it; `ledger.md` opens with it. It is markdown for the user and is shown as it is.
+
+First a headline: plan id · round · round limit (`maxRounds`) · trend (the trajectory label below) · the guard that fired, if one did.
+
+Then a grid: one line per figure, one column per round (`R1`, `R2`, …). The figures have long names and the rounds do not, so the grid stays narrow however long the review runs, and each line reads from left to right as a trend. It is fixed-width text in a code block: a terminal keeps its columns, which it does not do for a wide markdown table.
+
+```text
+                      R1   R2
+Found
+  MUST-FIX             1    0
+  SHOULD-DEFER         8    4
+  Questions            4    0
+  in repeat places     —    4
+Decided
+  applied             13    …
+  rejected             0    …
+  deferred             0    …
+Gate sent back         1    …
+Re-edited fix lines    0    …
+Plan lines            36   38
+Minutes               14    …
+```
+
+| Line | What it counts |
+|---|---|
+| Found: MUST-FIX, SHOULD-DEFER, Questions | Findings of the round by bucket. A cap-overflow finding counts as MUST-FIX. |
+| Found: in repeat places | Findings of the round that name a place a finding of an earlier round already named. `—` in round 1. A rising number means the review keeps coming back to the same text. On a small plan round 1 flags nearly every place, so the number is high from round 2 on: read it together with "Re-edited fix lines". |
+| Decided: applied, rejected, deferred | Findings by the disposition of their card. Findings, not cards, so a column adds up: found = applied + rejected + deferred + questions answered without a change + what is listed under "Open". |
+| Gate sent back | Cards the verifier failed at least once in the round, plus the collateral defects it reported. Each of them is a defect that did not reach the next round. |
+| Re-edited fix lines | Lines written by fix phases of earlier rounds that this round's fix phase replaced. |
+| Plan lines | Size of the staged plan at the start of the round. |
+| Minutes | Wall-clock time from the start of the round to its close, waiting for the user included. |
+
+`…` marks a round that is still being worked on, `—` a value that does not apply or was never recorded (rounds imported from the previous version of the skill). Columns are three spaces apart, two when the grid would otherwise be wider than 100 characters. The grid holds the last 12 rounds; when a review runs longer, a "Not shown" line names the earlier ones.
+
+Lines under the grid, each printed only when it has something to say:
+
+- **Open** — questions to the user that have no answer; fixes that failed the gate and wait for a ruling; fixes kept at risk by the user's decision; findings an earlier round left without a card (the next round was started with `--force`); reviewers quarantined in the last round.
+- **Most flagged places** — up to three places that had findings in two or more rounds, most rounds first. A place that leads this list for several rounds is a candidate for being rewritten rather than patched again.
+- **Advice** — one sentence restating what the scripts already decided: continue, stop, answer the open questions, rule on a failed fix, or consider re-planning (more than `replanMustFixThreshold` (3) blockers in one round). It adds no rule of its own.
+
 ### Convergence metric formulas
 
 All computed over the recorded rounds; thresholds are in `config/thresholds.json`.

@@ -2,7 +2,9 @@
 // Look at review state: the round table, the ledger, the list of plans. Read-only, except `adopt`.
 //
 // Usage:
-//   node state.mjs show <plan-id>                 round-by-round summary and what is open
+//   node state.mjs show <plan-id>                 round-by-round summary and what is open (JSON)
+//   node state.mjs progress <plan-id>             the progress report for the user (markdown): a grid
+//                                                 with one column per round, what is open, the advice
 //   node state.mjs ledger <plan-id>               the ledger as markdown (also kept in ledger.md)
 //   node state.mjs list                           plans with review state in this project
 //   node state.mjs adopt <plan-id> <legacy.json>  import rounds written by the previous version
@@ -12,11 +14,13 @@ import { existsSync } from 'node:fs';
 import { ledgerMarkdown } from './lib/context.mjs';
 import { needsCard } from './lib/findings.mjs';
 import { computeMetrics, roundCounts } from './lib/metrics.mjs';
+import { progressMarkdown } from './lib/progress.mjs';
 import { convertLegacyRounds, lastRound, listPlans, loadState, newState, paths, requireState, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, readJson, runCli } from './lib/util.mjs';
 
 const HELP = `Usage:
   node state.mjs show <plan-id>
+  node state.mjs progress <plan-id>
   node state.mjs ledger <plan-id>
   node state.mjs list
   node state.mjs adopt <plan-id> <legacy-state.json>`;
@@ -35,6 +39,11 @@ runCli(() => {
 
   if (command === 'ledger') {
     process.stdout.write(ledgerMarkdown(requireState(root, planId)));
+    return undefined;
+  }
+
+  if (command === 'progress') {
+    process.stdout.write(progressMarkdown(requireState(root, planId), thresholds));
     return undefined;
   }
 

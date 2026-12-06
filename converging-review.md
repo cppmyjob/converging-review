@@ -344,8 +344,8 @@
 
   Kept by the main thread in a file next to the plan
   (`<plan-name>.review-ledger.md`), never inside the plan:
-  - a round table: Round / MUST-FIX / SHOULD-DEFER / Clarifications /
-    Applied / Rejected;
+  - the progress report (see "Progress report" under Convergence tracking):
+    a grid with one column per round;
   - one line per decision: id (F-1, F-2, …), round, the findings it answers,
     the places, what the plan now states (or why the finding was rejected or
     deferred), the evidence.
@@ -398,16 +398,50 @@
   HIGH MUST-FIX. This closes the blind spot where cap-overflow grew round after
   round, the MUST-FIX bucket stayed stable at 5/3/3/3, and the metric falsely
   showed convergence.
-  The orchestrator builds the table from the review ledger:
 
-  | Round | MUST-FIX | SHOULD-DEFER | Delta | Per-agent (1/2/3/4) |
-  |-------|----------|--------------|-------|---------------------|
-  | 1     | 5        | 9            | —     | 2/1/1/1             |
-  | 2     | 3        | 4            | -7    | 1/1/1/0             |
-  | 3     | 1        | 1            | -5    | 1/0/0/0             |
+  ### Progress report (shown to the user after EVERY round)
 
-  Trajectory: "5 → 3 → 1". Delta is the change in findings to apply
-  (MUST-FIX + SHOULD-DEFER).
+  The orchestrator builds it from the review ledger and prints it twice per
+  round: after the review (the round's column still reads "…" from "Decided"
+  down) and after the fix check has passed (the column is complete). One line
+  per figure, one column per round, all rounds, every time. Print the grid in
+  a code block, numbers right-aligned, so that the columns stay in line:
+
+      add-plan · round 3 · limit 12 · trend: converging
+
+                              R1    R2    R3
+      Found
+        MUST-FIX               5     3     1
+        SHOULD-DEFER           9     4     1
+        Questions              2     0     0
+        in repeat places       —     2     1
+      Decided
+        applied               14     6     …
+        rejected               1     1     …
+        deferred               1     0     …
+      Gate sent back           2     1     …
+      Re-edited fix lines      0     3     …
+      Plan lines             410   432   440
+
+  - in repeat places — findings of the round that name a place a finding of an
+    earlier round already named.
+  - applied / rejected / deferred — findings (not ledger entries) by what
+    became of them.
+  - Gate sent back — fixes the fix verifier failed at least once, plus the
+    collateral defects it reported.
+  - Re-edited fix lines — lines written by earlier fix phases that this round's
+    fix phase replaced.
+  - Plan lines — size of the plan at the start of the round.
+
+  Under the grid, only the lines that have something to say:
+  - Open: questions to the user without an answer; fixes that failed the check
+    and wait for a ruling; fixes kept at risk by the user's decision.
+  - Most flagged places: up to three places with findings in two or more rounds.
+  - Advice: one sentence — continue, stop, answer the open questions, or
+    consider re-planning — restating the verdict below, adding nothing to it.
+
+  Trajectory: "14 → 7 → 2" — the findings to apply (MUST-FIX + SHOULD-DEFER)
+  per round.
 
   ### Cap-overflow guard
   If in the current round any agent has cap-overflow MUST-FIX > 0,

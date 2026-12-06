@@ -75,15 +75,32 @@ node ${CLAUDE_SKILL_DIR}/scripts/record.mjs <plan-id>
 ```
 
 - **Exit code 3** — nothing was recorded. `redispatch` names the reviewers whose findings could not be read and `reasons` says why. Dispatch them again with the same prompt, save, run `record.mjs` again. Budget: 2 retries per reviewer per round; a 429 / overload / network error from a subagent spends the same budget. When it is spent: `record.mjs <plan-id> --quarantine <agent>` records the round with partial coverage.
-- **Exit code 0** — the JSON carries `verdict`, `counts`, `findings` (authoritative ids, buckets and places), `clarifications`, `fixPlan.groups`, `warnings`.
+- **Exit code 0** — the JSON carries `verdict`, `progress` (the progress report, see below), `counts`, `findings` (authoritative ids, buckets and places), `clarifications`, `fixPlan.groups`, `warnings`.
 
 ## Step 4 — Present the round and act on the verdict
 
 Show the user:
 
 1. Per-reviewer findings tables (MUST-FIX / SHOULD-DEFER / REQUIRES CLARIFICATION).
-2. The trajectory table from `metrics.trajectory`: Round / MUST-FIX / SHOULD-DEFER / Clarifications, and `verdict.trajectoryLabel`.
+2. The progress report: the text of `progress`, as it is.
 3. The verdict message and its `notes`.
+
+### The progress report
+
+`progress` is markdown the script has already written for the user:
+
+- a headline — plan, round, round limit, trend, the guard that fired;
+- a grid in a code block — one line per figure, one column per round, so each line reads as a trend;
+- up to three lines under it — what is open, the most flagged places, the advice.
+
+Print it exactly as given, code fence included: the fence is what keeps the columns aligned in a terminal. Do not rebuild the grid, turn it into a markdown table, drop lines, reorder, translate or summarise it. It is how the user follows the review and decides whether to go on.
+
+It is shown twice per round:
+
+- after the review is recorded (`record.mjs`) — the round's column still reads `…` from "Decided" down;
+- when the round closes (`gate.mjs` answers `next-round`, `converged` or `ask-user`) — the column is complete.
+
+`node ${CLAUDE_SKILL_DIR}/scripts/state.mjs progress <plan-id>` prints it at any other moment. The figures are explained in [references/edge-cases.md](references/edge-cases.md).
 
 | `verdict.decision` | What you do |
 |---|---|
@@ -174,16 +191,19 @@ node ${CLAUDE_SKILL_DIR}/scripts/gate.mjs begin <plan-id>
 
 Exit code 3 from `gate.mjs record` means the verifier's output could not be read: dispatch it again with the same prompt.
 
+When the answer is `next-round`, `converged` or `ask-user`, the round is closed and the JSON carries `progress`. Print it to the user as it is BEFORE you start the next round, stop or ask — also in a convergence loop that runs without asking between rounds: it is the one thing the user sees of each round.
+
 Mention `advisory` flags in the round summary (a fix over the budget, history written into the plan, the same term still present elsewhere). They do not block.
 
 ## Step 7 — Final report
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/scripts/state.mjs show <plan-id>     # round table, what is open
-node ${CLAUDE_SKILL_DIR}/scripts/state.mjs ledger <plan-id>   # the ledger as markdown
+node ${CLAUDE_SKILL_DIR}/scripts/state.mjs progress <plan-id>   # the progress report (markdown, for the user)
+node ${CLAUDE_SKILL_DIR}/scripts/state.mjs show <plan-id>       # the same facts as JSON, and where the ledger is
+node ${CLAUDE_SKILL_DIR}/scripts/state.mjs ledger <plan-id>     # the ledger as markdown
 ```
 
-Tell the user: how many rounds ran and the trajectory; how many findings were applied, rejected, deferred; how many lines of earlier fixes were re-edited; anything still open; where the ledger file is (`ledgerFile`).
+Print the progress report as it is. Then tell the user, in a few lines: how many rounds ran; how many findings were applied, rejected, deferred; how many lines of earlier fixes were re-edited; anything still open; where the ledger file is (`ledgerFile`).
 
 ## Reference files
 

@@ -67,6 +67,13 @@ function saveOutputs(begin, byAgent) {
   }
 }
 
+/** The figures of one line of the progress grid, one per round. */
+function gridLine(progress, label) {
+  const line = progress.split('\n').find(entry => entry.trim().startsWith(label));
+  assert.ok(line, `the progress grid has no line "${label}"`);
+  return line.trim().slice(label.length).trim().split(/\s+/);
+}
+
 test.after(() => rmSync(work, { recursive: true, force: true }));
 
 test('a review runs from the first round to convergence', async t => {
@@ -133,6 +140,13 @@ test('a review runs from the first round to convergence', async t => {
     const asked = result.json.fixPlan.groups.find(group => group.findings.includes('r1.PM-C1'));
     assert.equal(result.json.clarifications[0].group, asked.group);
     assert.equal(result.json.findings.find(f => f.uid === 'r1.PM-C1').claim, 'Should retries back off?');
+    // The progress report comes with the round: the fix columns of the round are still open.
+    assert.match(result.json.progress, /^\*\*change-7\*\* · round 1 · limit 12 · trend: N\/A \(round 1\)\n/);
+    assert.deepEqual(gridLine(result.json.progress, 'MUST-FIX'), ['1']);
+    assert.deepEqual(gridLine(result.json.progress, 'Questions'), ['1']);
+    assert.deepEqual(gridLine(result.json.progress, 'applied'), ['…']);
+    assert.deepEqual(gridLine(result.json.progress, 'Plan lines'), ['27']);
+    assert.match(result.json.progress, /- \*\*Advice:\*\* continue — deal with the 3 findings of round 1, then run the next round\./);
   });
 
   await t.test('the next round cannot start and the gate does not open while findings have no card', () => {
@@ -222,10 +236,18 @@ test('a review runs from the first round to convergence', async t => {
     write(again.verifier.saveOutputTo, gateOutput(1, 2, [{ card: 'F-2', verdict: 'PASS', reason: 'D1 says three.' }]));
     const second = run('gate.mjs', ['record', 'change-7']).json;
     assert.equal(second.next, 'ask-user');
+    assert.match(second.progress, /- \*\*Open:\*\* 1 question to you \(F-3\)\n/);
+    assert.match(second.progress, /- \*\*Advice:\*\* answer the 1 open question; the review cannot finish while it is open\./);
 
     run('fix.mjs', ['update', 'change-7'], JSON.stringify({ id: 'F-3', answered: true, answer: 'Fixed delay; no plan change.' }));
     const closed = run('gate.mjs', ['begin', 'change-7']).json;
     assert.equal(closed.next, 'next-round');
+    // The round is over: its row is complete and the advice names the next step.
+    for (const [label, value] of [['applied', '1'], ['rejected', '1'], ['deferred', '0'], ['Gate sent back', '1'], ['Re-edited fix lines', '0'], ['Minutes', '<1']]) {
+      assert.deepEqual(gridLine(closed.progress, label), [value], label);
+    }
+    assert.match(closed.progress, /- \*\*Advice:\*\* continue — the fixes of round 1 passed the gate; run round 2 to check the changed text\./);
+    assert.ok(!closed.progress.includes('**Open:**'));
     assert.deepEqual(closed.fixSummary, { applied: 1, rejected: 1, deferred: 0, openQuestions: 0, addedLines: 2, replacedLines: 2, refixLines: 0, hunks: 2, gateIterations: 2 });
   });
 
@@ -233,6 +255,13 @@ test('a review runs from the first round to convergence', async t => {
     begin = run('begin.mjs', ['--id', 'change-7']).json;
     assert.equal(begin.round, 2);
     assert.equal(begin.changedPlaces, 2);
+    // While the reviewers are at work the report shows the round as open.
+    const waiting = run('state.mjs', ['progress', 'change-7']).stdout;
+    assert.match(waiting, /^\*\*change-7\*\* · round 2 in review · limit 12 · /);
+    assert.match(waiting, /\n +R1 +R2\n/);
+    assert.deepEqual(gridLine(waiting, 'MUST-FIX'), ['1', '…']);
+    assert.deepEqual(gridLine(waiting, 'Plan lines'), ['27', '27']);
+    assert.match(waiting, /- \*\*Advice:\*\* wait — the reviewers of round 2 are at work\./);
     const context = readFileSync(join(begin.stateDir, 'ctx.r2.lc.md'), 'utf-8');
     assert.match(context, /## Changed since the previous round[\s\S]*`tasks#1\.2` \(\+1\/−1 lines\)/);
     assert.match(context, /\[F-1 · round 1 · applied\] `tasks#1\.2`, `design#d2` — Task 1\.2 and D2 name the real hook/);
@@ -284,6 +313,7 @@ test('a review runs from the first round to convergence', async t => {
     const result = run('record.mjs', ['change-7']).json;
     assert.equal(result.verdict.decision, 'converged');
     assert.deepEqual(result.metrics.trajectory.map(entry => entry.mustFix), [1, 1, 0]);
+    assert.match(result.progress, /- \*\*Advice:\*\* stop — the plan is ready/);
   });
 
   await t.test('state can be inspected and the ledger is readable', () => {
@@ -292,8 +322,33 @@ test('a review runs from the first round to convergence', async t => {
     assert.equal(show.rounds[1].fix.refixLines, 1);
     assert.deepEqual(show.lastRound.uncardedFindings, []);
 
+    // The progress report: a grid with one column per round, what is open, the advice.
+    const progress = run('state.mjs', ['progress', 'change-7']).stdout;
+    assert.match(progress, /^\*\*change-7\*\* · round 3 · limit 12 · trend: converging\n/);
+    // The grid is fenced, so the terminal keeps its columns.
+    assert.match(progress, /\n\n```text\n +R1 +R2 +R3\nFound\n/);
+    const expected = {
+      // Round 1: a blocker applied, a remark rejected, a question answered; the gate sent one card back.
+      // Round 2: the finding is in a place round 1 already flagged, and its fix rewrote a line of an earlier fix.
+      'MUST-FIX': ['1', '1', '0'],
+      'SHOULD-DEFER': ['1', '0', '0'],
+      Questions: ['1', '0', '0'],
+      'in repeat places': ['—', '1', '0'],
+      applied: ['1', '1', '0'],
+      rejected: ['1', '0', '0'],
+      deferred: ['0', '0', '0'],
+      'Gate sent back': ['1', '0', '0'],
+      'Re-edited fix lines': ['0', '1', '0'],
+      'Plan lines': ['27', '27', '27'],
+      Minutes: ['<1', '<1', '<1'],
+    };
+    for (const [label, values] of Object.entries(expected)) assert.deepEqual(gridLine(progress, label), values, label);
+    assert.match(progress, /- \*\*Most flagged places:\*\* `tasks#1\.2` \(rounds 1, 2\)\n/);
+    assert.match(progress, /- \*\*Advice:\*\* stop — the plan is ready/);
+    assert.ok(!progress.includes('**Open:**'));
+
     const ledger = run('state.mjs', ['ledger', 'change-7']).stdout;
-    assert.match(ledger, /\| 2 \| 1 \| 0 \| 0 \| 1 \| 0 \| \+1\/−1 \| 1 \|/);
+    assert.ok(ledger.includes(progress.trimEnd()), 'the ledger opens with the same progress report');
     assert.match(ledger, /\[F-4 · round 2 · applied\]/);
     assert.equal(readFileSync(show.ledgerFile, 'utf-8'), ledger);
     assert.deepEqual(run('state.mjs', ['list']).json.plans.map(plan => plan.planId), ['change-7']);

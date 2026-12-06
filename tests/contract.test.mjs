@@ -14,6 +14,7 @@ import {
   normalizeFinding,
   parseReviewOutput,
 } from '../converging-review/scripts/lib/findings.mjs';
+import { PROGRESS_ROWS } from '../converging-review/scripts/lib/progress.mjs';
 import { AGENT_TYPES, REVIEWERS } from '../converging-review/scripts/lib/store.mjs';
 import { loadThresholds } from '../converging-review/scripts/lib/util.mjs';
 
@@ -163,6 +164,26 @@ test('every threshold the scripts read is defined, and the docs quote the real v
   assert.ok(quoted >= 10, `only ${quoted} threshold quotes were found in the docs`);
   assert.ok(['no-findings', 'no-blockers'].includes(thresholds.stopRule));
   assert.ok(['all', 'must-fix'].includes(thresholds.applyScope));
+});
+
+test('the progress report is documented line by line, and SKILL.md has it shown', () => {
+  const reference = read('references', 'edge-cases.md');
+  const section = reference.slice(reference.indexOf('### Progress report'), reference.indexOf('### Convergence metric formulas'));
+  assert.ok(section.length > 0, 'edge-cases.md has no "Progress report" section');
+  for (const row of PROGRESS_ROWS) assert.ok(section.includes(row.label), `edge-cases.md does not explain the line "${row.label}"`);
+  for (const group of new Set(PROGRESS_ROWS.map(row => row.group).filter(Boolean))) assert.ok(section.includes(group), `edge-cases.md does not name the group "${group}"`);
+  for (const line of ['**Open**', '**Most flagged places**', '**Advice**']) assert.ok(section.includes(line), `edge-cases.md does not explain ${line}`);
+
+  const skill = read('SKILL.md');
+  assert.match(skill, /### The progress report/);
+  assert.match(skill, /Print it exactly as given/);
+  assert.ok(skill.includes('scripts/state.mjs progress <plan-id>'));
+  // The README shows the real grid (inside a block quote): every line of it, in the script's own words.
+  const readme = readFileSync(join(SKILL, '..', 'README.md'), 'utf-8').replace(/\r\n/g, '\n').replace(/^> ?/gm, '');
+  for (const row of PROGRESS_ROWS) {
+    const line = `\n${row.group ? '  ' : ''}${row.label} `;
+    assert.ok(readme.includes(line), `README.md shows a progress grid without the line "${row.label}"`);
+  }
 });
 
 test('every script explains itself with --help', () => {
