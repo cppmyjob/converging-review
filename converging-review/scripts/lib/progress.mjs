@@ -48,7 +48,8 @@ const GUARDS = {
 /** A finding a reviewer raised and the orchestrator kept: it marks its places as flagged. */
 const raised = finding => isMustFix(finding) || isShouldDefer(finding) || isClarification(finding);
 
-const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const plural = (n, noun, many = `${noun}s`) => `${n} ${n === 1 ? noun : many}`;
+const fixes = n => plural(n, 'fix', 'fixes');
 
 function minutesBetween(start, end) {
   const from = Date.parse(start);
@@ -100,10 +101,15 @@ function openItems(state, thresholds) {
   if (questions.length > 0) items.push(`${plural(questions.length, 'question')} to you (${ids(questions)})`);
 
   const failed = state.fixes.filter(fix => fix.status === 'failed');
-  if (failed.length > 0) items.push(`${plural(failed.length, 'fix')} failed the gate and ${failed.length === 1 ? 'waits' : 'wait'} for your ruling (${ids(failed)})`);
+  if (failed.length > 0) items.push(`${fixes(failed.length)} failed the gate and ${failed.length === 1 ? 'is' : 'are'} not repaired yet (${ids(failed)})`);
 
   const atRisk = state.fixes.filter(fix => fix.disposition === 'applied' && fix.userDecision);
-  if (atRisk.length > 0) items.push(`${plural(atRisk.length, 'fix')} kept at risk by your decision (${ids(atRisk)})`);
+  if (atRisk.length > 0) items.push(`${fixes(atRisk.length)} kept at risk by your decision (${ids(atRisk)})`);
+
+  // Fixes the last round closed without a verifier's check; a later round has looked at them by then.
+  const lastRound = state.rounds[state.rounds.length - 1];
+  const unverified = lastRound && !state.pending ? state.fixes.filter(fix => fix.unverified && fix.round === lastRound.n) : [];
+  if (unverified.length > 0) items.push(`${fixes(unverified.length)} changed after the gate ran and not checked again (${ids(unverified)})`);
 
   // Findings a round left behind when the next one was started with --force.
   const left = [];
@@ -154,10 +160,13 @@ function advice(state, thresholds) {
   if (!last.closed) {
     if (last.legacy) return `continue — run the next round; round ${last.n} was imported from the previous version of the skill.`;
     if (decision === 'ask') return `stop and decide — ${GUARDS[last.verdict.reason] || last.verdict.reason}.`;
-    const failed = state.fixes.filter(fix => fix.round === last.n && fix.status === 'failed').length;
-    const gateRuns = last.gate ? last.gate.recorded : 0;
-    if (failed > 0 && gateRuns >= thresholds.gateMaxIterations) {
-      return `rule on the ${plural(failed, 'fix')} that still ${failed === 1 ? 'fails' : 'fail'} the gate after ${gateRuns} runs: restore the text, keep it at risk, or stop.`;
+    const failed = state.fixes.filter(fix => fix.round === last.n && fix.status === 'failed');
+    if (failed.length > 0) {
+      const history = (last.gate && last.gate.history) || [];
+      const timesFailed = card => history.filter(run => (run.failed || []).some(entry => entry.card === card.id)).length;
+      const twice = failed.filter(card => timesFailed(card) >= 2).length;
+      if (twice > 0) return `rule on the ${fixes(twice)} that failed the gate twice: restore the text, keep it at risk, or stop.`;
+      return `repair the ${fixes(failed.length)} the gate failed and record the repair, then close the round.`;
     }
     const todo = counts.actionable + counts.clarifications;
     if (todo === 0 && openQuestions > 0) return `answer the ${plural(openQuestions, 'open question')}; the review cannot finish while ${openQuestions === 1 ? 'it is' : 'they are'} open.`;
@@ -169,6 +178,8 @@ function advice(state, thresholds) {
   }
 
   if (openQuestions > 0) return `answer the ${plural(openQuestions, 'open question')}; the review cannot finish while ${openQuestions === 1 ? 'it is' : 'they are'} open.`;
+  const unverified = state.fixes.filter(fix => fix.unverified && fix.round === last.n).length;
+  if (unverified > 0) return `continue — run round ${last.n + 1}: it checks the ${fixes(unverified)} the gate did not verify.`;
   const applied = last.fixSummary ? last.fixSummary.applied : 0;
   if (decision === 'converged' || last.finalRound || applied === 0) return ready;
   return `continue — the fixes of round ${last.n} passed the gate; run round ${last.n + 1} to check the changed text.`;

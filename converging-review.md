@@ -379,9 +379,14 @@
   Per rejected finding: PASS only if the recorded evidence really refutes it.
   The agent also reports collateral defects the fixes caused elsewhere.
 
-  FAIL or a collateral defect → repair now and run the check again (max 2
-  runs; then AskUserQuestion: restore the original text / keep at risk /
-  stop). Only when the check passes does the next round start.
+  The check runs ONCE per round. FAIL or a collateral defect → repair now,
+  with the same care as the first time (verify before you write), and note in
+  the ledger line: "repaired after the check failed it — not verified", with
+  the agent's objection. Do not run the check again. Tell the reviewers of the
+  next round, at the top of their context, to check those lines first; a round
+  that ends with such a line is always followed by another round.
+  If you cannot repair a failed fix → AskUserQuestion: restore the original
+  text / keep at risk / stop.
 
   FINAL SUMMARY
 

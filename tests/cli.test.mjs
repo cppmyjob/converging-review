@@ -19,10 +19,10 @@ const planDir = join(work, 'change-7');
 // Mark the work folder as the project, whatever markers its ancestors happen to carry.
 mkdirSync(join(work, '.claude'));
 
-function run(script, args, input) {
+function run(script, args, input, env = {}) {
   const result = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], {
     cwd: work,
-    env: { ...process.env, CR_STATE_DIR: stateDir },
+    env: { ...process.env, CR_STATE_DIR: stateDir, ...env },
     input,
     encoding: 'utf-8',
   });
@@ -39,6 +39,12 @@ function write(path, content) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content, 'utf-8');
 }
+
+// The verifier runs once per round by default. A project that wants every repair verified
+// raises the limit through CR_THRESHOLDS; the tests of that path run the scripts this way.
+const twoRunsFile = join(work, 'two-verifier-runs.json');
+write(twoRunsFile, JSON.stringify({ gateMaxIterations: 2 }));
+const runWithSecondVerifierRun = (script, args, input) => run(script, args, input, { CR_THRESHOLDS: twoRunsFile });
 
 const edit = (file, from, to) => {
   const path = join(planDir, file);
@@ -217,38 +223,40 @@ test('a review runs from the first round to convergence', async t => {
     assert.ok(!context.includes('repeat run'));
   });
 
-  await t.test('a failed card is repaired and verified again; an open question holds the round', () => {
+  await t.test('a failed card is repaired and closed without a second verifier run; an open question holds the round', () => {
     write(gate.verifier.saveOutputTo, gateOutput(1, 1, [{ card: 'F-1', verdict: 'PASS', reason: 'Matches src/UploadForm.ts:41.' }, { card: 'F-2', verdict: 'FAIL', reason: 'The rejection cites no line of the plan.' }]));
     const first = run('gate.mjs', ['record', 'change-7']).json;
     assert.equal(first.next, 'repair');
     assert.deepEqual(first.failed, [{ card: 'F-2', reason: 'The rejection cites no line of the plan.' }]);
+    assert.equal(first.verifierRunsLeft, 0);
+    assert.match(first.message, /The verifier runs once per round, so the repair is not checked again/);
+
+    // Until a repair is recorded the verifier's objection stands: the round cannot simply be closed.
+    const ignored = run('gate.mjs', ['begin', 'change-7']).json;
+    assert.equal(ignored.next, 'escalate');
+    assert.deepEqual(ignored.failed, [{ card: 'F-2', reason: 'The rejection cites no line of the plan.' }]);
 
     const update = run('fix.mjs', ['update', 'change-7'], JSON.stringify({ id: 'F-2', evidence: ['plan: design.md D1 — "The client retries three times through `RetryPolicy`."'] }));
     assert.equal(update.json.updated.status, 'pending-gate');
     const again = run('gate.mjs', ['begin', 'change-7']).json;
-    assert.equal(again.iteration, 2);
-    assert.deepEqual(again.cardsToVerify, ['F-2']);
-    // The repeat run is told what the previous run objected to.
-    const repeat = readFileSync(join(begin.stateDir, 'gate.r1.2.md'), 'utf-8');
-    assert.match(repeat, /This is a repeat run/);
-    assert.match(repeat, /- Verdict of gate iteration 1: FAIL — The rejection cites no line of the plan\./);
-    assert.ok(!repeat.includes('### F-1'));
-    write(again.verifier.saveOutputTo, gateOutput(1, 2, [{ card: 'F-2', verdict: 'PASS', reason: 'D1 says three.' }]));
-    const second = run('gate.mjs', ['record', 'change-7']).json;
-    assert.equal(second.next, 'ask-user');
-    assert.match(second.progress, /- \*\*Open:\*\* 1 question to you \(F-3\)\n/);
-    assert.match(second.progress, /- \*\*Advice:\*\* answer the 1 open question; the review cannot finish while it is open\./);
+    // No second run: the repaired card is closed as unverified. The open question still holds the round.
+    assert.equal(again.next, 'ask-user');
+    assert.deepEqual(again.closedUnverified, ['F-2']);
+    assert.ok(!existsSync(join(begin.stateDir, 'gate.r1.2.md')), 'a second verifier run was prepared');
+    assert.match(again.progress, /- \*\*Open:\*\* 1 question to you \(F-3\) · 1 fix changed after the gate ran and not checked again \(F-2\)\n/);
+    assert.match(again.progress, /- \*\*Advice:\*\* answer the 1 open question; the review cannot finish while it is open\./);
 
     run('fix.mjs', ['update', 'change-7'], JSON.stringify({ id: 'F-3', answered: true, answer: 'Fixed delay; no plan change.' }));
     const closed = run('gate.mjs', ['begin', 'change-7']).json;
     assert.equal(closed.next, 'next-round');
-    // The round is over: its row is complete and the advice names the next step.
+    assert.match(closed.message, /F-2 was changed after the fix verifier ran and not checked again; the reviewers of the next round are told to look there first/);
+    // The round is over: its column is complete and the advice names the next step.
     for (const [label, value] of [['applied', '1'], ['rejected', '1'], ['deferred', '0'], ['Gate sent back', '1'], ['Re-edited fix lines', '0'], ['Minutes', '<1']]) {
       assert.deepEqual(gridLine(closed.progress, label), [value], label);
     }
-    assert.match(closed.progress, /- \*\*Advice:\*\* continue — the fixes of round 1 passed the gate; run round 2 to check the changed text\./);
-    assert.ok(!closed.progress.includes('**Open:**'));
-    assert.deepEqual(closed.fixSummary, { applied: 1, rejected: 1, deferred: 0, openQuestions: 0, addedLines: 2, replacedLines: 2, refixLines: 0, hunks: 2, gateIterations: 2 });
+    assert.match(closed.progress, /- \*\*Open:\*\* 1 fix changed after the gate ran and not checked again \(F-2\)\n/);
+    assert.match(closed.progress, /- \*\*Advice:\*\* continue — run round 2: it checks the 1 fix the gate did not verify\./);
+    assert.deepEqual(closed.fixSummary, { applied: 1, rejected: 1, deferred: 0, openQuestions: 0, addedLines: 2, replacedLines: 2, refixLines: 0, hunks: 2, gateIterations: 1, unverified: 1 });
   });
 
   await t.test('round 2 tells reviewers what changed and what is settled', () => {
@@ -265,8 +273,11 @@ test('a review runs from the first round to convergence', async t => {
     const context = readFileSync(join(begin.stateDir, 'ctx.r2.lc.md'), 'utf-8');
     assert.match(context, /## Changed since the previous round[\s\S]*`tasks#1\.2` \(\+1\/−1 lines\)/);
     assert.match(context, /\[F-1 · round 1 · applied\] `tasks#1\.2`, `design#d2` — Task 1\.2 and D2 name the real hook/);
-    assert.match(context, /\[F-2 · round 1 · rejected\] findings r1\.LC-1 — rejected: D1 fixes the number of attempts/);
+    assert.match(context, /\[F-2 · round 1 · rejected · NOT verified by the gate\] findings r1\.LC-1 — rejected: D1 fixes the number of attempts/);
     assert.match(context, /\[F-3 · round 1 · needs-user\] question: Should retries back off\? — answered: Fixed delay/);
+    // The reviewers are pointed at what the single verifier run did not get to check.
+    assert.match(context, /## Check these first: fixes the fix gate did not verify\n[^\n]+\n\n- F-2 \(rejected\) — the verifier's objection before the repair: The rejection cites no line of the plan\.\n/);
+    assert.ok(context.indexOf('## Check these first') < context.indexOf('## Settled decisions'));
   });
 
   await t.test('an opinion about a settled fix is set aside; a new defect in the same place is not', () => {
@@ -381,57 +392,108 @@ test('one plan id cannot silently serve two different plans', () => {
   assert.match(result.json.error, /already belongs to a plan in/);
 });
 
-test('a fix the gate keeps failing is settled by the user, not by a third try', () => {
+test('one verifier run: a repaired fix goes to the next round marked as unverified', () => {
+  const dir = join(work, 'single-run');
+  const plan = (stepOne, stepTwo = 'Tell the user when the export is ready.') => `## Context\nThe export times out.\n\n## Step 1\n${stepOne}\n\n## Step 2\n${stepTwo}\n`;
+  write(join(dir, 'plan.md'), plan('Raise the timeout to 30 seconds.'));
+  const begin = run('begin.mjs', [join(dir, 'plan.md'), '--id', 'single-run']).json;
+  saveOutputs(begin, { av: [{ id: 'AV-1', locus: ['step-1'], section: 'Step 1', test: 'Claim-unresolvable', confidence: 'HIGH', bucket: 'MUST-FIX', claim: 'The timeout is set in minutes, not seconds.', quote: '30 seconds', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'], fix: 'Use minutes.', reopens: null }] });
+  assert.equal(run('record.mjs', ['single-run']).json.verdict.decision, 'fix');
+  run('fix.mjs', ['add', 'single-run'], JSON.stringify([{ findings: ['r1.AV-1'], disposition: 'applied', loci: ['step-1'], decision: 'Step 1 raises the timeout to 2 minutes.', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'] }]));
+  write(join(dir, 'plan.md'), plan('Raise the timeout to 2 minutes.'));
+
+  const gate = run('gate.mjs', ['begin', 'single-run']).json;
+  assert.equal(gate.next, 'dispatch');
+  write(gate.verifier.saveOutputTo, gateOutput(1, 1, [{ card: 'F-1', verdict: 'FAIL', reason: 'The setting is capped at 1 minute.' }], [{ locus: 'step-2', issue: 'Step 2 still promises nothing about the new limit.' }]));
+  const recorded = run('gate.mjs', ['record', 'single-run']).json;
+  assert.equal(recorded.next, 'repair');
+  assert.equal(recorded.verifierRunsLeft, 0);
+
+  // The repair answers the failed card and the collateral defect, and is recorded on the card.
+  write(join(dir, 'plan.md'), plan('Raise the cap and the timeout to 2 minutes.', 'Tell the user, within 2 minutes, when the export is ready.'));
+  const update = run('fix.mjs', ['update', 'single-run'], JSON.stringify({ id: 'F-1', loci: ['step-1', 'step-2'], decision: 'Step 1 raises the cap and the timeout to 2 minutes; step 2 states the same limit.' }));
+  assert.equal(update.code, 0, update.stderr);
+  const closed = run('gate.mjs', ['begin', 'single-run']).json;
+  assert.equal(closed.next, 'next-round');
+  assert.deepEqual(closed.closedUnverified, ['F-1']);
+  assert.equal(closed.fixSummary.unverified, 1);
+  assert.equal(closed.fixSummary.gateIterations, 1);
+  // The failed card and the collateral defect: two defects that did not reach the reviewers as they were.
+  assert.deepEqual(gridLine(closed.progress, 'Gate sent back'), ['2']);
+  // Asking the gate again changes nothing: the recorded repair answered the collateral report.
+  assert.equal(run('gate.mjs', ['begin', 'single-run']).json.next, 'next-round');
+  assert.match(run('state.mjs', ['ledger', 'single-run']).stdout, /\[F-1 · round 1 · applied · NOT verified by the gate\]/);
+
+  const next = run('begin.mjs', ['--id', 'single-run']).json;
+  assert.equal(next.round, 2);
+  const context = readFileSync(join(next.stateDir, 'ctx.r2.av.md'), 'utf-8');
+  assert.match(context, /- F-1 \(applied, `step-1`, `step-2`\) — the verifier's objection before the repair: The setting is capped at 1 minute\./);
+
+  // Round 2 looked at the repair and found nothing: the review is done and nothing is open.
+  saveOutputs(next, {});
+  const final = run('record.mjs', ['single-run']).json;
+  assert.equal(final.verdict.decision, 'converged');
+  assert.ok(!final.progress.includes('**Open:**'));
+  assert.match(final.progress, /- \*\*Advice:\*\* stop — the plan is ready/);
+});
+
+test('a threshold override that cannot be read is an error, not a silent default', () => {
+  const result = run('state.mjs', ['list'], undefined, { CR_THRESHOLDS: join(work, 'missing.json') });
+  assert.equal(result.code, 2);
+  assert.match(result.json.error, /CR_THRESHOLDS names a file that cannot be read as JSON/);
+});
+
+test('with a second verifier run: a fix that fails twice is settled by the user, not by a third try', () => {
   const dir = join(work, 'stubborn');
   write(join(dir, 'plan.md'), '## Context\nThe export times out.\n\n## Step 1\nRaise the timeout to 30 seconds.\n');
-  const begin = run('begin.mjs', [join(dir, 'plan.md'), '--id', 'stubborn']).json;
+  const begin = runWithSecondVerifierRun('begin.mjs', [join(dir, 'plan.md'), '--id', 'stubborn']).json;
   saveOutputs(begin, { av: [{ id: 'AV-1', locus: ['step-1'], section: 'Step 1', test: 'Claim-unresolvable', confidence: 'HIGH', bucket: 'MUST-FIX', claim: 'The timeout is set in minutes, not seconds.', quote: '30 seconds', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'], fix: 'Use minutes.', reopens: null }] });
-  assert.equal(run('record.mjs', ['stubborn']).json.verdict.decision, 'fix');
-  run('fix.mjs', ['add', 'stubborn'], JSON.stringify([{ findings: ['r1.AV-1'], disposition: 'applied', loci: ['step-1'], decision: 'Step 1 raises the timeout to 2 minutes.', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'] }]));
+  assert.equal(runWithSecondVerifierRun('record.mjs', ['stubborn']).json.verdict.decision, 'fix');
+  runWithSecondVerifierRun('fix.mjs', ['add', 'stubborn'], JSON.stringify([{ findings: ['r1.AV-1'], disposition: 'applied', loci: ['step-1'], decision: 'Step 1 raises the timeout to 2 minutes.', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'] }]));
   write(join(dir, 'plan.md'), '## Context\nThe export times out.\n\n## Step 1\nRaise the timeout to 2 minutes.\n');
 
   for (const iteration of [1, 2]) {
-    const gate = run('gate.mjs', ['begin', 'stubborn']).json;
+    const gate = runWithSecondVerifierRun('gate.mjs', ['begin', 'stubborn']).json;
     assert.equal(gate.next, 'dispatch');
     assert.equal(gate.iteration, iteration);
     write(gate.verifier.saveOutputTo, gateOutput(1, iteration, [{ card: 'F-1', verdict: 'FAIL', reason: 'The setting is capped at 1 minute.' }]));
-    const recorded = run('gate.mjs', ['record', 'stubborn']).json;
+    const recorded = runWithSecondVerifierRun('gate.mjs', ['record', 'stubborn']).json;
     assert.equal(recorded.next, iteration === 1 ? 'repair' : 'escalate');
-    if (iteration === 1) run('fix.mjs', ['update', 'stubborn'], JSON.stringify({ id: 'F-1', decision: 'Step 1 raises the timeout to 2 minutes (the cap is lifted too).' }));
+    if (iteration === 1) runWithSecondVerifierRun('fix.mjs', ['update', 'stubborn'], JSON.stringify({ id: 'F-1', decision: 'Step 1 raises the timeout to 2 minutes (the cap is lifted too).' }));
   }
   // No third verifier run.
-  const stuck = run('gate.mjs', ['begin', 'stubborn']).json;
+  const stuck = runWithSecondVerifierRun('gate.mjs', ['begin', 'stubborn']).json;
   assert.equal(stuck.next, 'escalate');
   assert.deepEqual(stuck.failed, [{ card: 'F-1', reason: 'The setting is capped at 1 minute.' }]);
-  assert.equal(run('begin.mjs', ['--id', 'stubborn']).code, 2);
+  assert.equal(runWithSecondVerifierRun('begin.mjs', ['--id', 'stubborn']).code, 2);
 
-  const ruled = run('fix.mjs', ['update', 'stubborn'], JSON.stringify({ id: 'F-1', userDecision: 'Keep 2 minutes; the cap is being removed separately.' })).json;
+  const ruled = runWithSecondVerifierRun('fix.mjs', ['update', 'stubborn'], JSON.stringify({ id: 'F-1', userDecision: 'Keep 2 minutes; the cap is being removed separately.' })).json;
   assert.equal(ruled.updated.status, 'settled');
-  const closed = run('gate.mjs', ['begin', 'stubborn']).json;
+  const closed = runWithSecondVerifierRun('gate.mjs', ['begin', 'stubborn']).json;
   assert.equal(closed.next, 'next-round');
-  assert.match(run('state.mjs', ['ledger', 'stubborn']).stdout, /\[F-1 · round 1 · applied\].*user decision: Keep 2 minutes/);
-  assert.equal(run('begin.mjs', ['--id', 'stubborn']).json.round, 2);
+  assert.match(runWithSecondVerifierRun('state.mjs', ['ledger', 'stubborn']).stdout, /\[F-1 · round 1 · applied\].*user decision: Keep 2 minutes/);
+  assert.equal(runWithSecondVerifierRun('begin.mjs', ['--id', 'stubborn']).json.round, 2);
 });
 
-test('the verifier sees the user\'s answer, and on a repeat run the repair and what it answers', () => {
+test('the verifier sees the user\'s answer; with a second run it sees the repair and what it answers', () => {
   const dir = join(work, 'answered');
   const tasks = (first, extra = '') => `## 1. Client\n- [ ] 1.1 Add \`RetryPolicy\` with ${first}\n- [ ] 1.2 Wire it into the form\n\n## 2. Checks\n- [ ] 2.1 Test the last attempt\n${extra}`;
   write(join(dir, 'tasks.md'), tasks('five attempts'));
-  const begin = run('begin.mjs', [join(dir, 'tasks.md'), '--id', 'answered']).json;
+  const begin = runWithSecondVerifierRun('begin.mjs', [join(dir, 'tasks.md'), '--id', 'answered']).json;
   saveOutputs(begin, {
     lc: [{ id: 'LC-C1', locus: ['tasks#1.1'], section: 'tasks 1.1', test: 'Internal-contradiction', confidence: 'MED', bucket: 'REQUIRES CLARIFICATION', question: 'Three attempts or five?', options: ['Three', 'Five'], recommended: 'Three', default: 'Three' }],
     cm: [{ id: 'CM-1', locus: ['tasks#2'], section: 'tasks 2', test: 'Bug-recurrence', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'Nothing checks the pause between attempts.', quote: '2.1 Test the last attempt', evidence: ['plan: tasks#2 — one test only'], fix: 'Add a test.', reopens: null }],
   });
-  assert.equal(run('record.mjs', ['answered']).json.verdict.decision, 'fix');
+  assert.equal(runWithSecondVerifierRun('record.mjs', ['answered']).json.verdict.decision, 'fix');
 
   write(join(dir, 'tasks.md'), tasks('three attempts', '- [ ] 2.2 Test the pause\n'));
-  const added = run('fix.mjs', ['add', 'answered'], JSON.stringify([
+  const added = runWithSecondVerifierRun('fix.mjs', ['add', 'answered'], JSON.stringify([
     { findings: ['r1.LC-C1'], disposition: 'applied', loci: ['tasks#1.1'], decision: 'Task 1.1 says three attempts.', evidence: ['plan: tasks#2.1 — the test covers the last attempt'], answer: 'Three.' },
     { findings: ['r1.CM-1'], disposition: 'applied', loci: ['tasks#2.2'], decision: 'New test 2.2 checks the pause.', evidence: ['plan: tasks#2 — no test of the pause'] },
   ]));
   assert.equal(added.code, 0, added.stderr);
 
-  const gate = run('gate.mjs', ['begin', 'answered']).json;
+  const gate = runWithSecondVerifierRun('gate.mjs', ['begin', 'answered']).json;
   assert.equal(gate.next, 'dispatch');
   const context = readFileSync(join(begin.stateDir, 'gate.r1.1.md'), 'utf-8');
   assert.match(context, /Finding r1\.LC-C1 \[MED CLARIFICATION, Internal-contradiction, agent lc\]: Three attempts or five\?/);
@@ -445,12 +507,12 @@ test('the verifier sees the user\'s answer, and on a repeat run the repair and w
   assert.ok(!firstHunk.includes('2.2 Test the pause'));
 
   write(gate.verifier.saveOutputTo, gateOutput(1, 1, [{ card: 'F-1', verdict: 'PASS', reason: 'Follows the answer.' }, { card: 'F-2', verdict: 'FAIL', reason: 'The plan defines no pause to test.' }], [{ locus: '1.2', issue: 'Task 1.2 does not say where the pause is set.' }]));
-  assert.equal(run('gate.mjs', ['record', 'answered']).json.next, 'repair');
+  assert.equal(runWithSecondVerifierRun('gate.mjs', ['record', 'answered']).json.next, 'repair');
 
   write(join(dir, 'tasks.md'), tasks('three attempts and a 2-second pause', '- [ ] 2.2 Test the pause\n'));
-  const update = run('fix.mjs', ['update', 'answered'], JSON.stringify({ id: 'F-2', loci: ['tasks#2.2', 'tasks#1.1'], decision: 'Task 1.1 defines a 2-second pause and test 2.2 checks it.' }));
+  const update = runWithSecondVerifierRun('fix.mjs', ['update', 'answered'], JSON.stringify({ id: 'F-2', loci: ['tasks#2.2', 'tasks#1.1'], decision: 'Task 1.1 defines a 2-second pause and test 2.2 checks it.' }));
   assert.equal(update.code, 0, update.stderr);
-  const again = run('gate.mjs', ['begin', 'answered']).json;
+  const again = runWithSecondVerifierRun('gate.mjs', ['begin', 'answered']).json;
   assert.equal(again.next, 'dispatch');
   assert.deepEqual(again.cardsToVerify, ['F-2']);
   const repeat = readFileSync(join(begin.stateDir, 'gate.r1.2.md'), 'utf-8');
@@ -462,8 +524,8 @@ test('the verifier sees the user\'s answer, and on a repeat run the repair and w
   assert.match(repeat, /## Collateral defects the previous run reported[\s\S]*`1\.2` — Task 1\.2 does not say where the pause is set\./);
 
   write(again.verifier.saveOutputTo, gateOutput(1, 2, [{ card: 'F-2', verdict: 'PASS', reason: 'The pause is defined and tested.' }]));
-  assert.equal(run('gate.mjs', ['record', 'answered']).json.next, 'next-round');
-  assert.match(run('state.mjs', ['ledger', 'answered']).stdout, /\[F-1 · round 1 · applied\] `1\.1` — Task 1\.1 says three attempts\..* — user's answer: Three\./);
+  assert.equal(runWithSecondVerifierRun('gate.mjs', ['record', 'answered']).json.next, 'next-round');
+  assert.match(runWithSecondVerifierRun('state.mjs', ['ledger', 'answered']).stdout, /\[F-1 · round 1 · applied\] `1\.1` — Task 1\.1 says three attempts\..* — user's answer: Three\./);
 });
 
 test('history of the previous skill version can be adopted', () => {

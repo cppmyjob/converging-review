@@ -54,12 +54,15 @@ And if the number *stops* falling, the tool doesn't loop forever — it halts an
 
 Convergence is the goal, and the mechanics are built to guarantee the review either reaches it or tells you honestly that it can't.
 
-Two switches in [`converging-review/config/thresholds.json`](converging-review/config/thresholds.json) change the policy:
+Three switches in [`converging-review/config/thresholds.json`](converging-review/config/thresholds.json) change the policy:
 
 | Switch | Default | Alternative |
 |---|---|---|
 | `stopRule` | `no-findings` — run until a round leaves nothing to apply | `no-blockers` — at the first round without a MUST-FIX, apply its remarks through the fix gate and stop |
 | `applyScope` | `all` — MUST-FIX and SHOULD-DEFER are both applied | `must-fix` — SHOULD-DEFER findings are reported and left alone |
+| `gateMaxIterations` | `1` — the fix verifier runs once per round. A fix it fails is repaired and closed as unverified; the reviewers of the next round are pointed at it first | `2` — the repair is checked by a second verifier run (about the price of the first); a fix that fails twice goes to the user |
+
+A project can override single values without editing the installed skill: point the environment variable `CR_THRESHOLDS` at a JSON file such as `{"gateMaxIterations": 2}`.
 
 ## The fix phase — why a review needs one
 
@@ -174,7 +177,7 @@ converging-review/
 │   ├── cr-pre-mortem.md           # reviewer 4 — on-call operator
 │   └── cr-fix-verifier.md         # the fix gate — inspector
 ├── config/
-│   └── thresholds.json            # thresholds, limits and the two policy switches
+│   └── thresholds.json            # thresholds, limits and the three policy switches
 ├── references/                    # reference docs included from SKILL.md
 │   ├── fix-phase.md               # cards, the five rules of a patch, the gate
 │   ├── confidence-rubric.md       # 4-test pre-filter + confidence levels

@@ -49,6 +49,8 @@ A plan is identified by its **plan id**, never by its text: the text changes wit
 
 State root: `<project>/.claude/converging-review/state/`, where `<project>` is the nearest ancestor of the working directory containing `.git` or `.claude`; the home folder otherwise. `CR_STATE_DIR` overrides it. The `.claude` folder of the home directory holds user settings and does not make the home directory a project.
 
+Thresholds and policy switches come from `config/thresholds.json`. `CR_THRESHOLDS` may name a JSON file whose top-level keys override single values (for example `{"gateMaxIterations": 2}`), so a project sets its own policy without editing the installed skill. A file that cannot be read is an error, not a silent return to the defaults.
+
 The agents read a staged copy of the plan that sits in the state folder. Their context blocks therefore name the project folder and the folder of the plan's source files: paths a plan mentions are relative to one of those.
 
 ```
@@ -131,7 +133,7 @@ Minutes               14    …
 
 Lines under the grid, each printed only when it has something to say:
 
-- **Open** — questions to the user that have no answer; fixes that failed the gate and wait for a ruling; fixes kept at risk by the user's decision; findings an earlier round left without a card (the next round was started with `--force`); reviewers quarantined in the last round.
+- **Open** — questions to the user that have no answer; fixes that failed the gate and are not repaired yet; fixes kept at risk by the user's decision; fixes of the last round that were changed after the verifier ran and not checked again (they leave the list once a later round has reviewed them); findings an earlier round left without a card (the next round was started with `--force`); reviewers quarantined in the last round.
 - **Most flagged places** — up to three places that had findings in two or more rounds, most rounds first. A place that leads this list for several rounds is a candidate for being rewritten rather than patched again.
 - **Advice** — one sentence restating what the scripts already decided: continue, stop, answer the open questions, rule on a failed fix, or consider re-planning (more than `replanMustFixThreshold` (3) blockers in one round). It adds no rule of its own.
 

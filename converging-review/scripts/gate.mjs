@@ -5,6 +5,10 @@
 //   node gate.mjs begin <plan-id>    deterministic checks on the diff + context for the verifier
 //   node gate.mjs record <plan-id>   record the verifier's verdicts and say what happens next
 //
+// The verifier runs `gateMaxIterations` times per round at most (once by default). A fix it fails
+// is repaired; with no run left the repair is closed unverified and the reviewers of the next
+// round are pointed at it. A fix that fails twice goes to the user.
+//
 // `begin` compares the plan as the reviewers saw it with the plan as it is now and reports:
 //   blocking  findings without a card, edits no card accounts for, cards that changed nothing,
 //             re-edits of text written by an earlier fix without "amends" or "reopens"
@@ -58,6 +62,7 @@ function closeRound(state, round, stats, iterations, thresholds) {
     refixLines: stats.refixLines,
     hunks: stats.hunks,
     gateIterations: iterations,
+    unverified: cards.filter(card => card.unverified).length,
   };
   round.closed = true;
   round.closedAt = new Date().toISOString();
@@ -66,6 +71,15 @@ function closeRound(state, round, stats, iterations, thresholds) {
   const progress = progressMarkdown(state, thresholds);
   if (summary.openQuestions > 0) {
     return { next: 'ask-user', progress, message: `${summary.openQuestions} question(s) to the user are still open. Ask them, record the answers with fix.mjs update, apply what follows from them, and run the gate again.` };
+  }
+  if (summary.unverified > 0) {
+    // Text nobody has checked must not be the last word: one more round looks at it.
+    const ids = cards.filter(card => card.unverified).map(card => card.id).join(', ');
+    return {
+      next: 'next-round',
+      progress,
+      message: `The round is closed. ${ids} ${summary.unverified === 1 ? 'was' : 'were'} changed after the fix verifier ran and not checked again; the reviewers of the next round are told to look there first. Start the next round: node begin.mjs --id ${state.planId}`,
+    };
   }
   if (round.finalRound) {
     return { next: 'converged', progress, message: 'The last round had no blockers and its findings passed the fix gate. The review is complete.' };
@@ -211,7 +225,7 @@ runCli(() => {
     const repairDiff = card =>
       repair && card.loci ? repair.hunks.filter(hunk => card.loci.some(locus => hunk.loci.includes(locus))).map(hunk => renderHunk(hunk)) : null;
 
-    if (toVerify.length === 0 && lastRun && lastRun.collateral.length > 0) {
+    if (toVerify.length === 0 && lastRun && lastRun.collateral.length > 0 && !lastRun.repairsClosed) {
       blocking.push(
         'the last gate run reported collateral defects and no card is back in the gate: record the repair on the card whose fix caused it (fix.mjs update), so the repair is verified'
       );
@@ -227,12 +241,28 @@ runCli(() => {
       return { ...base, ...outcome, fixSummary: round.fixSummary };
     }
     if (iteration > thresholds.gateMaxIterations) {
-      return {
-        ...base,
-        next: 'escalate',
-        failed: toVerify.map(card => ({ card: card.id, reason: card.gateReason || 'not verified' })),
-        message: `The fix gate was run ${thresholds.gateMaxIterations} time(s) and these cards still do not pass. Ask the user: restore the original text for them, keep them as they are at risk, or stop. Record the ruling on each card with fix.mjs update ("userDecision": "..."; when the text was restored, also change the disposition to "deferred"), then run gate.mjs begin again.`,
-      };
+      // No verifier run is left in this round (gateMaxIterations).
+      const stuck = toVerify.filter(card => card.status === 'failed');
+      if (stuck.length > 0) {
+        // The verifier's objection stands and nothing was recorded against it: the user rules.
+        return {
+          ...base,
+          next: 'escalate',
+          failed: stuck.map(card => ({ card: card.id, reason: card.gateReason || 'not verified' })),
+          message: `The fix verifier failed these cards and no verifier run is left in this round. Either repair them and record the repair (fix.mjs update), or ask the user: restore the original text for them, keep them as they are at risk, or stop. Record the user's ruling on each card with fix.mjs update ("userDecision": "..."; when the text was restored, also change the disposition to "deferred"). Then run gate.mjs begin again.`,
+        };
+      }
+      // What is left was changed after the verifier ran: a repair of a failed fix, or a card written
+      // later. It is closed as it stands and handed to the reviewers of the next round as unchecked.
+      for (const card of toVerify) {
+        const previous = previousVerdict(card);
+        card.status = 'settled';
+        card.unverified = { afterRun: round.gate.recorded, objection: previous ? previous.reason : null };
+      }
+      if (lastRun) lastRun.repairsClosed = true;
+      const outcome = closeRound(state, round, change.stats, round.gate.recorded, thresholds);
+      saveState(root, state);
+      return { ...base, ...outcome, closedUnverified: toVerify.map(card => card.id), fixSummary: round.fixSummary };
     }
 
     const afterFile = paths.fixedPlan(root, planId, n, iteration);
@@ -321,17 +351,27 @@ runCli(() => {
       return { ...base, ...outcome, fixSummary: round.fixSummary };
     }
     saveState(root, state);
-    if (pending.iteration < thresholds.gateMaxIterations) {
+    // A fix that fails the verifier a second time is not patched a third time: the user rules.
+    const earlier = round.gate.history.slice(0, -1);
+    const again = failed.filter(entry => earlier.some(run => run.failed.some(before => before.card === entry.card)));
+    if (again.length > 0) {
       return {
         ...base,
-        next: 'repair',
-        message: `Repair the failed cards and the collateral defects now: edit the plan, record what changed with fix.mjs update (this puts the card back in the gate), then run gate.mjs begin ${planId} again. A collateral defect is repaired under the card whose fix caused it.`,
+        next: 'escalate',
+        failedTwice: again.map(entry => entry.card),
+        message: `${again.map(entry => entry.card).join(', ')} failed the fix verifier twice. Ask the user: restore the original text for the failed cards, keep them as they are at risk, or stop. Record the ruling on each card with fix.mjs update ("userDecision": "..."; when the text was restored, also change the disposition to "deferred"), then run gate.mjs begin again.`,
       };
     }
+    const runsLeft = Math.max(0, thresholds.gateMaxIterations - pending.iteration);
+    const repair = `Repair the failed cards and the collateral defects now: edit the plan and record what changed with fix.mjs update (this puts the card back in the gate). A collateral defect is repaired under the card whose fix caused it. Then run gate.mjs begin ${planId} again.`;
     return {
       ...base,
-      next: 'escalate',
-      message: `The fix gate was run ${thresholds.gateMaxIterations} time(s) and the fixes still do not pass. Ask the user: restore the original text for the failed cards, keep them as they are at risk, or stop. Record the ruling on each card with fix.mjs update ("userDecision": "..."; when the text was restored, also change the disposition to "deferred"), then run gate.mjs begin again.`,
+      next: 'repair',
+      verifierRunsLeft: runsLeft,
+      message:
+        runsLeft > 0
+          ? `${repair} The verifier then checks the repair.`
+          : `${repair} The verifier runs ${thresholds.gateMaxIterations === 1 ? 'once' : `${thresholds.gateMaxIterations} times`} per round, so the repair is not checked again: the round closes with the repaired cards marked as unverified, and the reviewers of the next round are told to look there first. Repair with the same care as the first time — verify before you write.`,
     };
   }
 

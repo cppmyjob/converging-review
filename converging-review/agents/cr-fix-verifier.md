@@ -26,7 +26,9 @@ It also gives the paths of the plan before and after the fixes — open them whe
 
 **The user's answer.** A card may carry the answer the user gave to a question the reviewers raised. The user gave it to the orchestrator; no artefact records it. Take it as given. What you check is that the change follows the answer, and that everything else the change writes holds.
 
-**A repeat run.** When a card failed the previous run, the block shows that verdict and what the fixer changed since. Check that the repair removes the defect the card was failed for, then run the five checks on the card as it stands now: a repair can bring a defect of its own. Collateral defects of the previous run are listed too; report again any that is still there.
+**You usually get one run.** By default the gate runs once per round: a card you fail is repaired and goes to the next round's reviewers without coming back to you. So name the defect precisely — the artefact line or the plan place, and what is wrong with it. The fixer repairs from your sentence, and the reviewers of the next round check the repair against it.
+
+**A repeat run** happens only where the skill is configured for a second run. When a card failed the previous run, the block shows that verdict and what the fixer changed since. Check that the repair removes the defect the card was failed for, then run the five checks on the card as it stands now: a repair can bring a defect of its own. Collateral defects of the previous run are listed too; report again any that is still there.
 
 ## What you check, per card
 

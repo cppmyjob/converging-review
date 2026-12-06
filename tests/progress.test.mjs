@@ -123,11 +123,23 @@ test('open: what still waits for the user', () => {
   );
   assert.deepEqual(data.open, [
     '1 question to you (F-1)',
-    '1 fix failed the gate and waits for your ruling (F-3)',
+    '1 fix failed the gate and is not repaired yet (F-3)',
     '1 fix kept at risk by your decision (F-2)',
     'findings left without a decision: 2 in round 1',
     'round 2 ran without reviewer(s): pm',
   ]);
+
+  // Fixes closed without a verifier's check are open until a later round has looked at them.
+  const unverified = { afterRun: 1, objection: 'x' };
+  const cards = [card('F-1', 1, [r1[1]], 'applied', { unverified }), card('F-2', 1, [r1[2]], 'rejected', { unverified })];
+  const afterRound1 = progressData(state([round(1, r1.slice(1, 3), closed())], cards), thresholds);
+  assert.deepEqual(afterRound1.open, ['2 fixes changed after the gate ran and not checked again (F-1, F-2)']);
+  assert.match(afterRound1.advice, /^continue — run round 2: it checks the 2 fixes the gate did not verify\.$/);
+  const inReview = progressData(state([round(1, r1.slice(1, 3), closed())], cards, { pending: { n: 2, planLines: 10 } }), thresholds);
+  assert.deepEqual(inReview.open, []);
+  const afterRound2 = progressData(state([round(1, r1.slice(1, 3), closed()), round(2, [], { closed: true, verdict: { decision: 'converged', reason: null } })], cards), thresholds);
+  assert.deepEqual(afterRound2.open, []);
+  assert.match(afterRound2.advice, /^stop — the plan is ready/);
   // An answered question is not open; findings of the round in progress are work, not leftovers.
   const quiet = progressData(
     state([round(1, [question(1, ['a'])], closed()), round(2, [finding(2, ['b'])])], [card('F-1', 1, [], 'needs-user', { answered: true, answer: 'A.' })]),
@@ -154,8 +166,11 @@ test('advice restates the decision the scripts already took', () => {
   assert.match(adviceOf([guarded]), /^stop and decide — fix phases mostly rewrite earlier fixes\.$/);
   assert.match(progressData(state([guarded]), thresholds).headline, / · guard fired: refix-stall$/);
 
-  const stuck = round(1, one, { gate: { recorded: thresholds.gateMaxIterations, history: [] } });
-  assert.match(adviceOf([stuck], [card('F-1', 1, one, 'applied', { status: 'failed' })]), /^rule on the 1 fix that still fails the gate after 2 runs/);
+  // A fix the gate failed is repaired; one that failed twice is the user's to rule on.
+  const failedRun = iteration => ({ iteration, at: at(iteration), failed: [{ card: 'F-1', reason: 'x' }], collateral: [] });
+  const failedCard = [card('F-1', 1, one, 'applied', { status: 'failed' })];
+  assert.match(adviceOf([round(1, one, { gate: { recorded: 1, history: [failedRun(1)] } })], failedCard), /^repair the 1 fix the gate failed and record the repair, then close the round\.$/);
+  assert.match(adviceOf([round(1, one, { gate: { recorded: 2, history: [failedRun(1), failedRun(2)] } })], failedCard), /^rule on the 1 fix that failed the gate twice: restore the text, keep it at risk, or stop\.$/);
 
   const asked = [question(1, ['a'])];
   assert.match(adviceOf([round(1, asked, closed(0, 0))], [card('F-1', 1, asked, 'needs-user', { status: 'open' })]), /^answer the 1 open question/);

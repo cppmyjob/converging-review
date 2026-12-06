@@ -4,7 +4,7 @@
   "maxRounds": 12,
 
   "fixBudgetLines": 20,
-  "gateMaxIterations": 2,
+  "gateMaxIterations": 1,
 
   "antiOverconfidencePctHigh": 0.6,
   "livelockJaccardMax": 0.5,
