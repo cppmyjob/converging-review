@@ -181,13 +181,15 @@ node ${CLAUDE_SKILL_DIR}/scripts/gate.mjs begin <plan-id>
 | `ask-user` | Questions to the user are open. Ask them; record each answer with `fix.mjs update` (`"answered": true, "answer": "..."`), or turn the card into `applied` when the answer leads to an edit. Run `gate.mjs begin` again. |
 | `next-round` | The fixes passed. Go to Step 1 with `--id <plan-id>`. |
 | `converged` | Nothing changed, or this was the final round. Stop: the plan is ready. |
-| `escalate` | The gate ran twice and fixes still fail. AskUserQuestion: restore the original text for the failed cards / keep them at risk / stop. Record the ruling on each failed card with `fix.mjs update` (`"userDecision": "..."`; if you restored the text, also set `"disposition": "deferred"` and a `reason`), then run `gate.mjs begin` again. |
+| `escalate` | The verifier failed a fix and its objection still stands: no repair was recorded for the card, or the card failed twice. If you can repair it, do that and record it (`fix.mjs update`). Otherwise AskUserQuestion: restore the original text for the failed cards / keep them at risk / stop. Record the ruling on each failed card with `fix.mjs update` (`"userDecision": "..."`; if you restored the text, also set `"disposition": "deferred"` and a `reason`). Then run `gate.mjs begin` again. |
 
 `gate.mjs record` answers with the same `next` values, plus:
 
 | `next` | What you do |
 |---|---|
 | `repair` | For each failed card and each collateral defect: correct the plan now, record what changed with `fix.mjs update` on the responsible card (that puts the card back in the gate), run `gate.mjs begin` again. |
+
+The verifier runs ONCE per round. With `verifierRunsLeft: 0` in the `repair` answer, nobody checks your repair in this round: `gate.mjs begin` closes the round with the repaired cards marked as unverified, and the reviewers of the next round are told to look there first. So repair with the same care as the first time — verify the claim against the artefact before you write it. Do not dispatch the verifier again on your own.
 
 Exit code 3 from `gate.mjs record` means the verifier's output could not be read: dispatch it again with the same prompt.
 

@@ -8,8 +8,21 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** Numeric thresholds and policy switches shared by every script. */
+/**
+ * The skill's thresholds and policy switches. A JSON file named by CR_THRESHOLDS overrides
+ * single top-level keys, so a project can set its own policy without editing the installed skill.
+ */
 export function loadThresholds() {
-  return JSON.parse(readFileSync(join(HERE, '..', '..', 'config', 'thresholds.json'), 'utf-8'));
+  const defaults = JSON.parse(readFileSync(join(HERE, '..', '..', 'config', 'thresholds.json'), 'utf-8'));
+  const file = process.env.CR_THRESHOLDS;
+  if (!file) return defaults;
+  let overrides;
+  try {
+    overrides = JSON.parse(readFileSync(file, 'utf-8'));
+  } catch (err) {
+    throw new CliError(`CR_THRESHOLDS names a file that cannot be read as JSON: ${file} (${err.message})`);
+  }
+  return { ...defaults, ...overrides };
 }
 
 export function sha(text, length = 12) {

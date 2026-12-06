@@ -22,7 +22,8 @@ const ticked = ids => (ids && ids.length ? ids.map(id => `\`${id}\``).join(', ')
 export function ledgerLines(state) {
   const lines = [];
   for (const fix of state.fixes) {
-    const head = `[${fix.id} · round ${fix.round} · ${fix.disposition}${fix.status === 'failed' ? ' · gate FAILED' : ''}]`;
+    const gate = fix.status === 'failed' ? ' · gate FAILED' : fix.unverified ? ' · NOT verified by the gate' : '';
+    const head = `[${fix.id} · round ${fix.round} · ${fix.disposition}${gate}]`;
     const answered = fix.disposition !== 'needs-user' && fix.answer ? ` — user's answer: ${clip(fix.answer, 300)}` : '';
     const ruling = `${answered}${fix.userDecision ? ` — user decision: ${clip(fix.userDecision, 300)}` : ''}`;
     if (fix.disposition === 'applied') {
@@ -109,6 +110,20 @@ export function reviewerContext(input) {
       for (const entry of changed) out.push(`- \`${entry.locus}\` (+${entry.added}/−${entry.removed} lines)`);
     } else {
       out.push('Nothing in the plan text changed since the previous round.');
+    }
+    out.push('');
+  }
+
+  // Fixes the previous round closed without a verifier's check: the fix verifier runs a limited
+  // number of times per round, and these were written or repaired after its last run.
+  const unchecked = state.fixes.filter(fix => fix.unverified && fix.round === round - 1);
+  if (unchecked.length > 0) {
+    out.push('## Check these first: fixes the fix gate did not verify');
+    out.push('The fix verifier had already run when these were written or repaired, so nobody has checked them. Check each one before anything else: against the artefacts it cites, against the rest of the plan, and against the objection the verifier raised before the repair. A defect you find here is a finding like any other (put the entry id in `reopens` only if the decision itself is wrong).');
+    out.push('');
+    for (const fix of unchecked) {
+      const objection = fix.unverified.objection ? ` — the verifier's objection before the repair: ${clip(fix.unverified.objection, 500)}` : ' — written after the verifier ran';
+      out.push(`- ${fix.id} (${fix.disposition}${fix.loci && fix.loci.length ? `, ${ticked(fix.loci)}` : ''})${objection}`);
     }
     out.push('');
   }

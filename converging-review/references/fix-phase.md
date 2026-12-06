@@ -99,14 +99,21 @@ It may also report collateral defects: damage a fix did in a place no card names
 | Every card passed, no collateral, a question to the user is open | `ask-user` |
 | Every card passed, no collateral, nothing was applied or the round was the final one | `converged` |
 | Every card passed, no collateral | `next-round` |
-| A card failed or collateral was reported, and the gate has run fewer than `gateMaxIterations` (2) times | `repair` |
-| Still failing after `gateMaxIterations` runs | `escalate` |
+| A card failed for the first time, or collateral was reported | `repair` |
+| A card failed for the second time | `escalate` |
 
-On `repair`: correct the plan, record what changed with `fix.mjs update` on the responsible card, run `gate.mjs begin` again. Only cards that are not settled are verified again. The verifier of the repeat run is shown, per card, the verdict of the previous run and what changed in the card's places since, plus the collateral defects that run reported.
+**How many times the verifier runs.** `gateMaxIterations` (1) times per round at most: once. A second run would check nothing but the repair of what the first run failed, at about the price of the first.
 
-On `escalate`: the user rules on each failed card. Keep the fix at risk → `fix.mjs update` with `"userDecision"`. Restore the original text → undo the edit, then `fix.mjs update` with `"disposition": "deferred"`, a `reason` and `"userDecision"`. Either way the card is settled, and `gate.mjs begin` closes the round.
+On `repair`: correct the plan, record what changed with `fix.mjs update` on the responsible card, run `gate.mjs begin` again. What happens then depends on whether a verifier run is left (`verifierRunsLeft` in the answer):
 
-A round is closed when its gate passes. `begin.mjs` refuses to open the next round before that (`--force` overrides, for the case where the user decided to stop fixing).
+- **No run left** (the default). `gate.mjs begin` closes the round. The repaired cards are settled and marked as not verified by the gate; so is any card written after the verifier ran. The ledger shows the mark, the progress report lists them under "Open", and the context block of the next round's reviewers opens with "Check these first", naming each card and the objection the verifier raised before the repair. A round that closes with such a card always leads to another round: unchecked text is never the last word.
+- **A run left** (`gateMaxIterations` set to 2). The verifier is dispatched again for the cards that are not settled. It is shown, per card, the verdict of the previous run and what changed in the card's places since, plus the collateral defects that run reported. A card it fails again goes to the user.
+
+A failed card for which no repair was recorded keeps the verifier's objection: `gate.mjs begin` answers `escalate` for it instead of closing the round.
+
+On `escalate`: repair the card and record the repair if you can; otherwise the user rules on each failed card. Keep the fix at risk → `fix.mjs update` with `"userDecision"`. Restore the original text → undo the edit, then `fix.mjs update` with `"disposition": "deferred"`, a `reason` and `"userDecision"`. Either way the card is settled, and `gate.mjs begin` closes the round.
+
+A round is closed when its gate passes, or when every card the verifier failed has a recorded repair and no verifier run is left. `begin.mjs` refuses to open the next round before that (`--force` overrides, for the case where the user decided to stop fixing).
 
 ## When to ask the user
 
@@ -116,7 +123,7 @@ Ask (AskUserQuestion) instead of deciding yourself when:
 - the fix would change what the plan sets out to do;
 - the fix needs more than the line budget;
 - you cannot verify a claim and cannot refute it either;
-- the gate answers `escalate`.
+- the gate answers `escalate` and you cannot repair the card yourself.
 
 An unanswered question becomes a `needs-user` card. The review does not converge while one is open.
 
