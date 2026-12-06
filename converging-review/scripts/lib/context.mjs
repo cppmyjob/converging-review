@@ -206,8 +206,12 @@ export function gateContext(input) {
       out.push(`- Places: ${ticked(card.loci)}`);
       out.push(`- Decision recorded by the fixer: ${clip(card.decision, 800)}`);
       out.push(`- Evidence recorded by the fixer: ${clip((card.evidence || []).join(' | '), 800)}`);
-      if (card.amends) out.push(`- Amends earlier fix ${card.amends}: the earlier decision must still hold after this change.`);
-      if (card.reopens) out.push(`- Reopens earlier fix ${card.reopens}: the earlier decision is being overturned; the evidence must justify that.`);
+      const amends = [].concat(card.amends || []);
+      const reopens = [].concat(card.reopens || []);
+      if (amends.length === 1) out.push(`- Amends earlier fix ${amends[0]}: the earlier decision must still hold after this change.`);
+      if (amends.length > 1) out.push(`- Amends earlier fixes ${amends.join(', ')}: each of the earlier decisions must still hold after this change.`);
+      if (reopens.length === 1) out.push(`- Reopens earlier fix ${reopens[0]}: the earlier decision is being overturned; the evidence must justify that.`);
+      if (reopens.length > 1) out.push(`- Reopens earlier fixes ${reopens.join(', ')}: the earlier decisions are being overturned; the evidence must justify each.`);
       if (card.flags && card.flags.length) out.push(`- Flags: ${card.flags.join('; ')}`);
       if (card.residue && card.residue.length) {
         out.push('- The same terms still occur outside this card\'s places (check that none of them contradicts the fix):');
