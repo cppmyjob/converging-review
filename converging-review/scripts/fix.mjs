@@ -11,6 +11,7 @@
 //   rejected    { findings, disposition, reason, evidence }
 //   deferred    { findings, disposition, reason }
 //   needs-user  { findings, disposition, question, answered?, answer? }
+// "amends" and "reopens" take the id of an earlier applied card, or a list of ids.
 // Any card may carry "answer": what the user answered to a clarification the card covers.
 // Any card may carry "userDecision": the user's ruling after the gate escalated; it settles the card.
 
@@ -103,15 +104,20 @@ function buildCard(input, context, errors, label) {
     if (evidence.length === 0) fail('an applied card needs "evidence": what you checked before writing the change (artefact file:line, or the plan place the change is made consistent with)');
     Object.assign(card, { loci, decision: String(input.decision || '').trim(), evidence, terms: strings(input.terms) });
 
+    // One patch may touch text written by several earlier cards: each field takes one id or a list,
+    // and is stored as a list.
     for (const field of ['amends', 'reopens']) {
-      if (!input[field]) continue;
-      const target = state.fixes.find(fix => fix.id.toLowerCase() === String(input[field]).toLowerCase());
-      if (!target || target.disposition !== 'applied' || target.round >= round.n) {
-        fail(`"${field}" must name an applied card of an earlier round (got "${input[field]}")`);
-      } else card[field] = target.id;
+      const ids = [];
+      for (const raw of strings(input[field])) {
+        const target = state.fixes.find(fix => fix.id.toLowerCase() === raw.toLowerCase());
+        if (!target || target.disposition !== 'applied' || target.round >= round.n) {
+          fail(`"${field}" must name an applied card of an earlier round (got "${raw}")`);
+        } else if (!ids.includes(target.id)) ids.push(target.id);
+      }
+      if (ids.length > 0) card[field] = ids;
     }
     if (card.reopens && !covered.some(finding => isHigh(finding) && finding.evidence.length > 0)) {
-      fail(`"reopens" overturns ${card.reopens}; that takes a HIGH finding with evidence, and this card covers none`);
+      fail(`"reopens" overturns ${card.reopens.join(', ')}; that takes a HIGH finding with evidence, and this card covers none`);
     }
   } else if (disposition === 'rejected') {
     if (!filled(input.reason)) fail('a rejected card needs "reason": what makes the finding wrong');

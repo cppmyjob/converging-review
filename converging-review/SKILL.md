@@ -166,7 +166,7 @@ node ${CLAUDE_SKILL_DIR}/scripts/fix.mjs add <plan-id> --file <cards.json>
 ]
 ```
 
-`loci` lists every place the patch touched. `terms` are the identifiers you searched with `ripple.mjs`; the gate reports where they still occur. Add `"answer": "<what the user said>"` when the change follows from the user's answer to a clarification: the verifier has no other way to learn it. Add `"amends": "F-3"` or `"reopens": "F-3"` when the patch touches text that card wrote. A validation error means nothing was added: correct the file and run again. `fix.mjs update <plan-id> --file <card.json>` patches one card (`{"id": "F-3", ...}`); `fix.mjs list <plan-id>` shows what is still uncarded.
+`loci` lists every place the patch touched. `terms` are the identifiers you searched with `ripple.mjs`; the gate reports where they still occur. Add `"answer": "<what the user said>"` when the change follows from the user's answer to a clarification: the verifier has no other way to learn it. Add `"amends": "F-3"` or `"reopens": "F-3"` when the patch touches text that card wrote — a list (`["F-1", "F-4"]`) when it touches text of several cards. A validation error means nothing was added: correct the file and run again. `fix.mjs update <plan-id> --file <card.json>` patches one card (`{"id": "F-3", ...}`); `fix.mjs list <plan-id>` shows what is still uncarded.
 
 ## Step 6 — Fix gate
 

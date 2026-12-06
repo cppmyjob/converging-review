@@ -34,8 +34,8 @@ Field meanings:
 - `evidence` — what you checked before writing the change: an artefact (`path:line — what it shows`) or, for a change that only makes the plan consistent with itself, the plan place it follows (`plan: design#d1 — the sentence`).
 - `terms` — the identifiers or phrases you ran `ripple.mjs` with. The gate lists where they still occur outside the card's places.
 - `answer` — what the user answered to a clarification the card covers. Valid on any disposition. It is shown to the verifier as given by the user, apart from the evidence: an answer cannot be checked against an artefact, and a verifier that is not told about it will doubt the fix.
-- `amends` — id of an earlier applied card whose text this patch adjusts while its decision still holds.
-- `reopens` — id of an earlier applied card whose decision this patch overturns. Accepted only when the card covers a HIGH finding that carries evidence.
+- `amends` — id of an earlier applied card whose text this patch adjusts while its decision still holds. A list of ids (`["F-1", "F-4"]`) when the patch adjusts text of several cards: the gate wants every one of them declared.
+- `reopens` — id of an earlier applied card whose decision this patch overturns, or a list of ids. Accepted only when the card covers a HIGH finding that carries evidence.
 - `userDecision` — the user's own ruling on the card, recorded after the gate escalated ("keep as is, at risk", "restored, leave unfixed"). It settles the card without the verifier. Valid on any disposition.
 
 Commands:

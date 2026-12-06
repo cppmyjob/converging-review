@@ -147,13 +147,14 @@ runCli(() => {
       for (const entry of hunk.refix) {
         const earlier = state.fixes.filter(fix => fix.round === entry.afterRound && fix.disposition === 'applied' && fix.loci.includes(entry.locus));
         if (earlier.length === 0) continue;
-        const declared = covering.some(card => earlier.some(fix => fix.id === card.amends || fix.id === card.reopens));
+        const declared = covering.some(card => earlier.some(fix => [].concat(card.amends || [], card.reopens || []).includes(fix.id)));
         const key = `${entry.locus}|${earlier.map(fix => fix.id).join(',')}`;
         if (!declared && !refixSeen.has(key)) {
           refixSeen.add(key);
           blocking.push(
             `re-edit of text written by ${earlier.map(fix => fix.id).join(', ')} (after round ${entry.afterRound}) at ${entry.locus}, covered by ${covering.map(card => card.id).join(', ')}: ` +
-              'set "amends" on the covering card if the earlier decision still holds, "reopens" if it is overturned (that takes a HIGH finding with evidence), or restore the text'
+              'set "amends" on the covering card if the earlier decision still holds, "reopens" if it is overturned (that takes a HIGH finding with evidence), or restore the text. ' +
+              'Either field takes a list when the patch touches text of several earlier cards'
           );
         }
       }

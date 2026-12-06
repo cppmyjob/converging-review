@@ -437,6 +437,51 @@ test('one verifier run: a repaired fix goes to the next round marked as unverifi
   assert.match(final.progress, /- \*\*Advice:\*\* stop — the plan is ready/);
 });
 
+test('one patch may adjust text of several earlier fixes: each of them has to be declared', () => {
+  const dir = join(work, 'two-amends');
+  const plan = (stepOne, stepTwo) => `## Context\nThe export times out.\n\n## Step 1\n${stepOne}\n\n## Step 2\n${stepTwo}\n`;
+  write(join(dir, 'plan.md'), plan('Raise the timeout to 30 seconds.', 'Tell the user when the export is ready.'));
+  let begin = run('begin.mjs', [join(dir, 'plan.md'), '--id', 'two-amends']).json;
+  saveOutputs(begin, {
+    av: [{ id: 'AV-1', locus: ['step-1'], section: 'Step 1', test: 'Claim-unresolvable', confidence: 'HIGH', bucket: 'MUST-FIX', claim: 'The timeout is set in minutes, not seconds.', quote: '30 seconds', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'], fix: 'Use minutes.', reopens: null }],
+    cm: [{ id: 'CM-1', locus: ['step-2'], section: 'Step 2', test: 'Bug-recurrence', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'Step 2 does not say how the user is told.', quote: 'Tell the user', evidence: ['plan: step-2 — no channel named'], fix: 'Name the channel.', reopens: null }],
+  });
+  assert.equal(run('record.mjs', ['two-amends']).json.verdict.decision, 'fix');
+  write(join(dir, 'plan.md'), plan('Raise the timeout to 2 minutes.', 'Tell the user by e-mail when the export is ready.'));
+  run('fix.mjs', ['add', 'two-amends'], JSON.stringify([
+    { findings: ['r1.AV-1'], disposition: 'applied', loci: ['step-1'], decision: 'Step 1 raises the timeout to 2 minutes.', evidence: ['config/export.yaml:3 — timeoutMinutes: 1'] },
+    { findings: ['r1.CM-1'], disposition: 'applied', loci: ['step-2'], decision: 'Step 2 tells the user by e-mail.', evidence: ['plan: step-2 — no channel named'] },
+  ]));
+  let gate = run('gate.mjs', ['begin', 'two-amends']).json;
+  assert.equal(gate.next, 'dispatch');
+  write(gate.verifier.saveOutputTo, gateOutput(1, 1, [{ card: 'F-1', verdict: 'PASS', reason: 'ok' }, { card: 'F-2', verdict: 'PASS', reason: 'ok' }]));
+  assert.equal(run('gate.mjs', ['record', 'two-amends']).json.next, 'next-round');
+
+  // Round 2: one finding about both places; its patch rewrites a line of F-1 and a line of F-2.
+  begin = run('begin.mjs', ['--id', 'two-amends']).json;
+  saveOutputs(begin, {
+    lc: [{ id: 'LC-1', locus: ['step-1', 'step-2'], section: 'Step 1 / Step 2', test: 'Internal-contradiction', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'Step 2 promises no time limit although step 1 sets one.', quote: 'Tell the user by e-mail', evidence: ['plan: step-1 — 2 minutes'], fix: 'State the limit in both steps.', reopens: null }],
+  });
+  assert.equal(run('record.mjs', ['two-amends']).json.verdict.decision, 'fix');
+  write(join(dir, 'plan.md'), plan('Raise the timeout to 2 minutes for every export.', 'Tell the user by e-mail, within 2 minutes, when the export is ready.'));
+  const card = { findings: ['r2.LC-1'], disposition: 'applied', loci: ['step-1', 'step-2'], decision: 'Both steps state the 2-minute limit.', evidence: ['plan: step-1 — 2 minutes'] };
+  assert.equal(run('fix.mjs', ['add', 'two-amends'], JSON.stringify([{ ...card, amends: 'F-1' }])).code, 0);
+
+  // Declaring one of the two earlier cards is not enough.
+  const blocked = run('gate.mjs', ['begin', 'two-amends']).json;
+  assert.equal(blocked.next, 'resolve-blocking');
+  assert.equal(blocked.stats.refixLines, 2);
+  assert.equal(blocked.blocking.length, 1);
+  assert.match(blocked.blocking[0], /re-edit of text written by F-2 \(after round 1\) at step-2, covered by F-3/);
+
+  // An unknown id in the list is refused; a list of both earlier cards opens the gate.
+  assert.equal(run('fix.mjs', ['update', 'two-amends'], JSON.stringify({ id: 'F-3', amends: ['F-1', 'F-9'] })).code, 2);
+  assert.equal(run('fix.mjs', ['update', 'two-amends'], JSON.stringify({ id: 'F-3', amends: ['F-1', 'F-2'] })).code, 0);
+  gate = run('gate.mjs', ['begin', 'two-amends']).json;
+  assert.equal(gate.next, 'dispatch');
+  assert.match(readFileSync(join(begin.stateDir, 'gate.r2.1.md'), 'utf-8'), /- Amends earlier fixes F-1, F-2: each of the earlier decisions must still hold after this change\./);
+});
+
 test('a threshold override that cannot be read is an error, not a silent default', () => {
   const result = run('state.mjs', ['list'], undefined, { CR_THRESHOLDS: join(work, 'missing.json') });
   assert.equal(result.code, 2);
