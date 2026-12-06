@@ -128,12 +128,38 @@ The same prompt, but the mechanics are offloaded to deterministic helpers, and t
 1. **Begin** — stage the plan (one file or several), index its places, write the reviewer context blocks. `begin.mjs`
 2. **Dispatch** — 4 reviewers **in parallel**, each reading its context block and the plan from files.
 3. **Record** — parse the outputs, apply caps, store the round, compute metrics and the verdict. `record.mjs`
-4. **Present** — findings tables + trajectory + verdict; ask the user when a guard fired.
+4. **Present** — findings tables + progress report + verdict; ask the user when a guard fired.
 5. **Fix phase** — verify, find every place (`ripple.mjs`), patch, write a ledger card per finding (`fix.mjs`).
 6. **Fix gate** — deterministic checks on the diff, then one verifier agent (`gate.mjs`).
-7. **Report** — round table and ledger (`state.mjs`).
+7. **Report** — progress report and ledger (`state.mjs`).
 
 Steps 1–6 repeat until a round leaves nothing to apply.
+
+After the review of every round, and again when the round closes, the user is shown the **progress report** — written by the script, printed as it is:
+
+> **add-upload-retry** · round 2 · limit 12 · trend: converging
+>
+> ```text
+>                       R1   R2
+> Found
+>   MUST-FIX             1    0
+>   SHOULD-DEFER         8    4
+>   Questions            4    0
+>   in repeat places     —    4
+> Decided
+>   applied             13    …
+>   rejected             0    …
+>   deferred             0    …
+> Gate sent back         1    …
+> Re-edited fix lines    0    …
+> Plan lines            36   38
+> Minutes               14    …
+> ```
+>
+> - **Most flagged places:** `tasks#2.1` (rounds 1, 2) · `tasks#1.3` (rounds 1, 2)
+> - **Advice:** continue — deal with the 4 findings of round 2, then run the next round.
+
+One line per figure, one column per round, so each line reads as a trend: what the review found, what became of it, how many fixes the gate sent back, how many lines of earlier fixes were rewritten, how the plan grows, how long the round took. The grid is fixed-width text and stays narrow however long the review runs. Under it: what waits for the user, the places that keep getting flagged, and one sentence of advice. The figures are defined in [`references/edge-cases.md`](converging-review/references/edge-cases.md).
 
 ### Structure
 
@@ -161,7 +187,7 @@ converging-review/
     ├── ripple.mjs                 # where else does the plan say this?
     ├── fix.mjs                    # ledger cards: add / update / list
     ├── gate.mjs                   # fix gate: begin / record
-    ├── state.mjs                  # show / ledger / list / adopt
+    ├── state.mjs                  # show / progress / ledger / list / adopt
     └── lib/                       # shared modules (plan, diff, findings, metrics, …)
 tests/                             # node --test suite for the scripts (not installed)
 ```

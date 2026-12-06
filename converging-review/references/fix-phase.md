@@ -122,6 +122,6 @@ An unanswered question becomes a `needs-user` card. The review does not converge
 
 ## The ledger
 
-`state.json` holds the cards; `ledger.md` next to it is the same content for a person to read: a round table (findings, applied, rejected, lines changed, re-edited fix lines) and one line per decision. `state.mjs ledger <plan-id>` prints it.
+`state.json` holds the cards; `ledger.md` next to it is the same content for a person to read: the progress report (a grid with one column per round — see "Progress report" in [edge-cases.md](edge-cases.md)) and one line per decision. `state.mjs ledger <plan-id>` prints it.
 
 The ledger replaces the plan's Changelog as the review's memory. Reviewers of later rounds get it in their context block under "Settled decisions" — the decision and its evidence, not just a label — and may reopen an entry only with a HIGH finding that carries evidence.

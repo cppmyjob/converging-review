@@ -18,6 +18,7 @@ import { gateContext } from './lib/context.mjs';
 import { provenance } from './lib/diff.mjs';
 import { GATE_MARKER, extractMarkedJson, needsCard } from './lib/findings.mjs';
 import { assemble, buildIndex, currentSources, loadSnapshot, saveSnapshot } from './lib/plan.mjs';
+import { progressMarkdown } from './lib/progress.mjs';
 import { AGENT_TYPES, lastRound, paths, requireState, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, runCli, upper, writeFileAtomic } from './lib/util.mjs';
 
@@ -44,7 +45,7 @@ function originRounds(root, planId, round) {
   return Array.from(relative, value => (value === 1 ? 1 : first + value - 1));
 }
 
-function closeRound(state, round, stats, iterations) {
+function closeRound(state, round, stats, iterations, thresholds) {
   const cards = state.fixes.filter(fix => fix.round === round.n);
   const count = disposition => cards.filter(card => card.disposition === disposition).length;
   round.fixSummary = {
@@ -59,17 +60,20 @@ function closeRound(state, round, stats, iterations) {
     gateIterations: iterations,
   };
   round.closed = true;
+  round.closedAt = new Date().toISOString();
   const summary = round.fixSummary;
+  // The round is over: the user sees where the review stands before anything else happens.
+  const progress = progressMarkdown(state, thresholds);
   if (summary.openQuestions > 0) {
-    return { next: 'ask-user', message: `${summary.openQuestions} question(s) to the user are still open. Ask them, record the answers with fix.mjs update, apply what follows from them, and run the gate again.` };
+    return { next: 'ask-user', progress, message: `${summary.openQuestions} question(s) to the user are still open. Ask them, record the answers with fix.mjs update, apply what follows from them, and run the gate again.` };
   }
   if (round.finalRound) {
-    return { next: 'converged', message: 'The last round had no blockers and its findings passed the fix gate. The review is complete.' };
+    return { next: 'converged', progress, message: 'The last round had no blockers and its findings passed the fix gate. The review is complete.' };
   }
   if (summary.applied === 0) {
-    return { next: 'converged', message: 'No finding of this round survived verification, so the plan did not change. The review is complete.' };
+    return { next: 'converged', progress, message: 'No finding of this round survived verification, so the plan did not change. The review is complete.' };
   }
-  return { next: 'next-round', message: `The fixes passed the gate. Start the next round: node begin.mjs --id ${state.planId}` };
+  return { next: 'next-round', progress, message: `The fixes passed the gate. Start the next round: node begin.mjs --id ${state.planId}` };
 }
 
 runCli(() => {
@@ -218,7 +222,7 @@ runCli(() => {
       return { ...base, next: 'resolve-blocking', unattributed, message: 'Resolve every blocking flag (fix.mjs add / update, or edit the plan), then run gate.mjs begin again. The verifier is not dispatched yet.' };
     }
     if (toVerify.length === 0) {
-      const outcome = closeRound(state, round, change.stats, round.gate.recorded);
+      const outcome = closeRound(state, round, change.stats, round.gate.recorded, thresholds);
       saveState(root, state);
       return { ...base, ...outcome, fixSummary: round.fixSummary };
     }
@@ -312,7 +316,7 @@ runCli(() => {
 
     const base = { ok: true, planId, round: n, iteration: pending.iteration, passed: pending.cards.length - failed.length, failed, collateral };
     if (failed.length === 0 && collateral.length === 0) {
-      const outcome = closeRound(state, round, pending.stats, pending.iteration);
+      const outcome = closeRound(state, round, pending.stats, pending.iteration, thresholds);
       saveState(root, state);
       return { ...base, ...outcome, fixSummary: round.fixSummary };
     }

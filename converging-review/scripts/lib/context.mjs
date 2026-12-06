@@ -2,6 +2,8 @@
 // and the human-readable ledger.
 
 import { FINDING_FIELDS, GATE_MARKER, REVIEW_MARKER } from './findings.mjs';
+import { progressMarkdown } from './progress.mjs';
+import { loadThresholds } from './util.mjs';
 
 const ROLES = {
   av: 'Artefact Verifier (Bureaucrat) — literal reading, zero interpretation; verify plan claims against real artefacts (file:line, skill files, prompt anchors, doc references). Use Glob/Grep/Read/WebSearch/WebFetch.',
@@ -41,19 +43,8 @@ export function ledgerMarkdown(state) {
   const out = [`# Review ledger — ${state.planId}`, ''];
   out.push('History of the review: what each round found and what was decided. Kept here, outside the plan,');
   out.push('so the plan itself carries no review history.', '');
-  out.push('| Round | MUST-FIX | SHOULD-DEFER | Clarifications | Applied | Rejected | Lines +/− | Re-edited fix lines |');
-  out.push('|---|---|---|---|---|---|---|---|');
-  for (const round of state.rounds) {
-    const count = predicate => (round.findings || []).filter(predicate).length;
-    const cards = state.fixes.filter(fix => fix.round === round.n);
-    const summary = round.fixSummary;
-    out.push(
-      `| ${round.n} | ${count(f => f.confidence === 'HIGH' && (f.bucket === 'MUST-FIX' || f.isCapOverflow))} | ` +
-        `${count(f => f.bucket === 'SHOULD-DEFER' && !f.isCapOverflow)} | ${count(f => f.bucket === 'CLARIFICATION')} | ` +
-        `${cards.filter(c => c.disposition === 'applied').length} | ${cards.filter(c => c.disposition === 'rejected').length} | ` +
-        `${summary ? `+${summary.addedLines}/−${summary.replacedLines}` : '—'} | ${summary ? summary.refixLines : '—'} |`
-    );
-  }
+  // The same report the user is shown after every round.
+  out.push(progressMarkdown(state, loadThresholds()).trimEnd());
   out.push('', '## Decisions', '');
   const lines = ledgerLines(state);
   out.push(...(lines.length ? lines : ['(none yet)']));

@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { applyCaps, applyReopenRule, groupForFix, isClarification, needsCard, normalizeFinding, parseReviewOutput } from './lib/findings.mjs';
 import { computeMetrics, computeVerdict, roundCounts } from './lib/metrics.mjs';
 import { buildIndex, loadSnapshot } from './lib/plan.mjs';
+import { progressMarkdown } from './lib/progress.mjs';
 import { REVIEWERS, paths, requireState, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, runCli } from './lib/util.mjs';
 
@@ -117,7 +118,10 @@ runCli(() => {
   const verdict = computeVerdict(state, metrics, thresholds);
   record.verdict = { decision: verdict.decision, reason: verdict.reason ?? null };
   if (verdict.finalRound) record.finalRound = true;
-  if (verdict.decision === 'converged') record.closed = true;
+  if (verdict.decision === 'converged') {
+    record.closed = true;
+    record.closedAt = record.recordedAt;
+  }
   saveState(root, state);
 
   const toCard = findings.filter(finding => needsCard(finding, thresholds));
@@ -134,6 +138,8 @@ runCli(() => {
     planId,
     round,
     verdict,
+    // Markdown for the user, shown as it is: the table of all rounds and what is open.
+    progress: progressMarkdown(state, thresholds),
     counts: roundCounts(record, thresholds),
     metrics: {
       trajectory: metrics.trajectory,
