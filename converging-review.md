@@ -1,13 +1,18 @@
   Critically review the active plan for blockers. Launch 4 parallel
   Opus agents (not background ones), each with its own mandate + the SHARED
-  rules below.
+  rules below. Then deal with every finding by the rules of the FIX PHASE,
+  have a fifth agent check the fixes, and repeat the round until one leaves
+  nothing to apply.
 
   ## Context for agents
 
   - Project path — the session's current working directory
-  - Plan file — the active plan file in plan mode
+  - Plan file — the active plan file in plan mode (a plan may be several
+    files reviewed as one)
   - Original problem — read from the "Context" section of the plan;
     the agent must summarize it in one phrase before starting the review
+  - Review ledger — what earlier rounds decided (see FIX PHASE → Ledger);
+    empty in round 1
   - Tools — ALL tools available to the agent without restriction: Glob, Grep,
     Read, WebSearch, WebFetch, any codebase-specific MCP and other tools.
     No per-agent whitelists.
@@ -16,8 +21,11 @@
 
   - Agents do not edit files — they only read artefacts and return findings.
   - Do not touch the database directly.
-  - Changes to the plan itself are made by the user (or by the main thread
-    after the review completes), not by the review agents.
+  - Changes to the plan are made by the main thread in the fix phase, after
+    the review of the round — never by the review agents.
+  - Review history is not written into the plan. It is kept in the review
+    ledger, a separate file next to the plan. A Changelog a plan already has
+    is history, not plan: agents do not review it.
 
   ## Artefact applicability
 
@@ -50,10 +58,12 @@
      intent collapses). Trivial fixes (rename / import / typo) are not a
      blocker. The absence of an artefact that an entire step depends on is a
      blocker.
-  4. **Not-already-addressed**: re-read the plan's Changelog/v-sections. A
-     concern already addressed is not raised again in a different wrapper.
-     Reformulating an accepted fix = not a blocker. Empty Changelog —
-     auto-pass (see Edge case rulebook → Agent-read).
+  4. **Not-already-addressed**: read the review ledger. A concern a ledger
+     entry already answers is not raised again in a different wrapper.
+     Reformulating an accepted fix = not a blocker. Reopening an entry takes
+     a HIGH finding with an exact citation proving the entry wrong (see
+     Places and settled decisions). Empty ledger (round 1) — auto-pass (see
+     Edge case rulebook → Agent-read).
 
   Fallback: no "Context" section — Test 1 + Agent 3 disabled (see rulebook).
 
@@ -70,9 +80,10 @@
     confidence.
 
   Buckets: HIGH → MUST-FIX; MED → SHOULD-DEFER (or CLARIFICATION on a
-  contested test); LOW → auto-reject. In the convergence verdict, only
-  HIGH MUST-FIX are counted (the source of truth is here; see also
-  Convergence tracking).
+  contested test); LOW → auto-reject. The MUST-FIX count is HIGH-only (the
+  source of truth is here; see also Convergence tracking). SHOULD-DEFER
+  findings are not blockers, but they are dealt with too: verified in the fix
+  phase and then applied or rejected (see FIX PHASE).
 
   **Anti-overconfidence**: if you have n≥4 findings AND ≥60% of them are HIGH —
   re-check; a typical review yields 1-2 HIGH. Downgrade to MED only those that
@@ -90,7 +101,7 @@
   disabled (a trend requires ≥3 rounds).
 
   **Confidence-collapse guard** (orchestrator-side): if ≥5 consecutive rounds
-  produce 0 HIGH MUST-FIX AND the plan has a non-empty Changelog — raise a
+  produce 0 HIGH MUST-FIX AND the ledger is not empty — raise a
   CLARIFICATION "the review is suspiciously quiet, manual sanity-check".
 
   ## Soft caps (guideline, not instruction)
@@ -106,18 +117,13 @@
   a separate block labeled "cap-overflow" — not counted in the ≤5. Each
   finding ≤100 words.
 
-  ## Large-plan mode (token-cost guard)
+  ## Large-plan mode
 
   If the plan is >500 LOC (or the equivalent by artefact type — see Artefact
-  applicability), agents switch to a two-phase mode:
-  1. **Phase A** (parallel): each agent first generates a per-section
-     summary ≤30 words/section and works with that summary when classifying.
-  2. **Phase B** (selective): the full plan text is read only by the Artefact
-     verifier and only for specific claim checks (file:line lookup,
-     citation). Agents 2/3/4 continue working with the summary.
-  Trigger: the orchestrator measures the plan's LOC before the round. Reduces
-  API cost ~3× on large plans (multi-agent reflexion baseline ~300-400
-  calls/task). Small plans (≤500 LOC) — single-phase as usual.
+  applicability), each agent first builds itself a section map (one line per
+  section) and uses it to navigate. The map is for finding the way, never for
+  judging: agents classify and quote from the full text only. A finding whose
+  quote the agent did not read in the plan itself is not a finding.
 
   Orchestrator post-processing (outside the prompt): sort by confidence
   (HIGH > MED > LOW, ties first-seen), per-agent cap 5/3/3/3 for MUST-FIX,
@@ -139,6 +145,7 @@
   - For non-code plans, the equivalent patterns: "let's create a new
     skill umbrella / new prompt section / new document template /
     new meta-agent"
+  - Rewording or polish of text a settled fix wrote
 
   ## Clarification gate
 
@@ -151,10 +158,33 @@
   a mid-plan change of artefact type.
 
   Orchestrator: deduplicates, keeps ≤4 (AskUserQuestion cap). The excess →
-  SHOULD-DEFER "requires clarification, return next round". With ≥1 question —
+  asked in the next round. With ≥1 question —
   AskUserQuestion **exactly once per round** on the convergence-verdict
   phase (post-aggregation). Gate-merge priority — see Edge case rulebook
   → Orchestrator-only. Silent-user fallback — see there too.
+
+  ## Places and settled decisions
+
+  **Places.** Every finding names the place it is about by a stable name:
+  the id a heading starts with (D6, Step 3), the number of a task (5.1), or
+  the heading's first words; in a multi-file plan, prefixed by the file
+  (tasks 5.1, design D6). The same place gets the same name in every round —
+  that is how a place that keeps getting flagged is recognised. A finding
+  that spans two places (a contradiction) names both.
+
+  **Settled decisions.** From round 2 on, agents receive the ledger: fixes
+  that were applied, findings that were rejected, questions the user
+  answered — each with the evidence it rests on.
+  - A concern an entry already answers is NOT a finding. Rewording, polish,
+    or a different-but-equivalent preference about settled text is NOT a
+    finding.
+  - An entry may be reopened only by showing it is wrong: an exact citation
+    of the artefact or of the plan text that contradicts it, confidence
+    HIGH, the entry named in the finding (`reopens`). A reopening that is
+    not HIGH or carries no evidence is discarded by the orchestrator.
+  - A different defect in the same place is a normal finding.
+  - Places changed since the previous round hold text nobody but the fix
+    check has reviewed: agents check them first.
 
   ## Self-critique + JSON marker (final step of each agent)
 
@@ -173,9 +203,10 @@
      own classification.
   4. **Sanity**: better 2 HIGH-confidence than 5 MED/LOW.
 
-  **Output marker (DUAL EMISSION in the transition phase)**: each agent, at the
-  very end of its output, emits BOTH a JSON block (4-tick fence) AND a
-  plain-text trailer:
+  **Output marker (DUAL EMISSION)**: each agent, at the very end of its
+  output, emits BOTH a JSON block (4-tick fence) AND a plain-text trailer.
+  The orchestrator works from the JSON block: a finding that is only in the
+  prose does not exist for it.
 
   ````json
   {
@@ -185,19 +216,27 @@
     "counters": {"auto_rejected": 1, "kept": 2, "to_clarification": 0,
       "final_high": 1, "med": 1, "low": 0},
     "findings": [
-      {"id": "AV-1", "section": "step 4", "test": "Claim-unresolvable",
-        "confidence": "HIGH", "bucket": "MUST-FIX"}
+      {"id": "AV-1", "locus": ["tasks 5.1", "design D6"],
+        "section": "tasks 5.1 / design D6", "test": "Claim-unresolvable",
+        "confidence": "HIGH", "bucket": "MUST-FIX",
+        "claim": "One sentence: what is wrong.",
+        "quote": "The plan text the finding is about, verbatim.",
+        "evidence": ["src/Service.cs:120 — what the artefact shows"],
+        "fix": "One or two sentences: the minimal change.",
+        "reopens": null}
     ]
   }
   ````
 
-  Plain-text trailer (for the orchestrator's regex fallback):
+  Plain-text trailer:
   `Self-critique log: auto-rejected=1, kept=2, to-CLARIFICATION=0, final HIGH=1, MED=1, LOW=0`
 
   The sentinel `_marker: "self-critique-final"` is mandatory — the orchestrator
   takes ONLY the last JSON block with this field (it cuts off inline examples).
-  If both paths fail — quarantine the agent, max 2 retries/round; on the 3rd
-  miss → partial-coverage mode.
+  The trailer cannot carry findings: if the JSON block is unreadable, the
+  trailer is accepted only when it reports zero findings. Otherwise the
+  agent's findings are lost — re-run the agent, max 2 retries/round; on the
+  3rd miss → partial-coverage mode.
 
   AGENT 1 — ARTEFACT VERIFIER
 
@@ -266,6 +305,84 @@
   change + **Triggered test** (`Evidence` / `Common-case` or one of the
   shared 4 if they dominate) + confidence.
 
+  FIX PHASE (main thread, after each round)
+
+  A review round only finds defects. A fix written without being checked, or
+  one that changes a single place out of several stating the same fact, comes
+  back as the next round's blocker — and the review ends up reviewing its own
+  repairs. So every finding of the round — MUST-FIX, SHOULD-DEFER and
+  CLARIFICATION — is dealt with by the rules below, and the result is checked
+  before the next round starts.
+
+  ## The five rules
+
+  1. **Verify before you write.** Check the finding's claim against the plan
+     and, when it says anything about code, files, APIs or behaviour, against
+     the artefact itself. A MED finding is unverified by definition. Outcome:
+     - true → apply;
+     - false → reject, recording the line that refutes it;
+     - true but outside what the plan sets out to do → defer;
+     - a decision only the user can make (two valid resolutions, a scope
+       change, a fix over the budget) → ask.
+     Every statement the patch itself makes about something outside the plan
+     must be one just checked. What cannot be checked is not written as fact.
+  2. **Patch every place at once.** Search the plan for every other place
+     that states the same fact (the identifier, the number, the phrase). Each
+     hit is changed in the same patch or consciously left alone.
+  3. **One patch per place.** Findings of several agents about one place are
+     reconciled into one change. Incompatible proposals → ask the user.
+  4. **Stay inside the finding.** Replace text in place; do not leave the old
+     statement next to the new one. No new sections, tasks or mechanisms the
+     finding did not ask for. No review history in the plan. Budget: ≤20
+     units of change per finding (see Artefact applicability); more is a
+     re-plan decision for the user.
+  5. **Leave settled decisions alone.** Text an earlier fix wrote is touched
+     only on purpose: to adjust it while its decision still holds (say so in
+     the ledger), or to overturn it on a HIGH finding with evidence.
+
+  ## Ledger
+
+  Kept by the main thread in a file next to the plan
+  (`<plan-name>.review-ledger.md`), never inside the plan:
+  - a round table: Round / MUST-FIX / SHOULD-DEFER / Clarifications /
+    Applied / Rejected;
+  - one line per decision: id (F-1, F-2, …), round, the findings it answers,
+    the places, what the plan now states (or why the finding was rejected or
+    deferred), the evidence.
+
+  The ledger is what agents receive as "settled decisions" and what the
+  convergence tracking is computed from. Every finding of a round ends on
+  exactly one ledger line.
+
+  ## Fix check (AGENT 5 — FIX VERIFIER)
+
+  Style: Inspector — signs off a repair or sends it back.
+
+  Before the next round, launch ONE agent on the diff of the round's fixes.
+  It receives the findings, the ledger lines of the round and the diff. It
+  does NOT review the rest of the plan.
+
+  Before launching it, the main thread checks mechanically: every finding has
+  a ledger line; every edit belongs to a ledger line (no drive-by rewrites);
+  every "applied" line changed something; text an earlier fix wrote was not
+  re-edited without saying so in the ledger.
+
+  Per applied fix, PASS only if all five hold:
+  1. it closes the finding (not reworded, not moved elsewhere);
+  2. every statement the added text makes about an artefact is true — the
+     agent opens the artefact; the fixer's evidence is a pointer, not proof;
+  3. no other place of the plan still states the old version or contradicts
+     the new one;
+  4. nothing next to it broke, and settled decisions still hold;
+  5. it is no bigger than the finding.
+
+  Per rejected finding: PASS only if the recorded evidence really refutes it.
+  The agent also reports collateral defects the fixes caused elsewhere.
+
+  FAIL or a collateral defect → repair now and run the check again (max 2
+  runs; then AskUserQuestion: restore the original text / keep at risk /
+  stop). Only when the check passes does the next round start.
+
   FINAL SUMMARY
 
   Note: "NO MUST-FIX" is the expected outcome on a converging plan. 0 MUST-FIX
@@ -281,15 +398,16 @@
   HIGH MUST-FIX. This closes the blind spot where cap-overflow grew round after
   round, the MUST-FIX bucket stayed stable at 5/3/3/3, and the metric falsely
   showed convergence.
-  The orchestrator parses the plan's Changelog/v-sections and builds a table:
+  The orchestrator builds the table from the review ledger:
 
-  | Round | MUST-FIX | Delta | Per-agent (1/2/3/4) |
-  |-------|----------|-------|---------------------|
-  | 1     | 5        | —     | 2/1/1/1             |
-  | 2     | 3        | -2    | 1/1/1/0             |
-  | 3     | 1        | -2    | 1/0/0/0             |
+  | Round | MUST-FIX | SHOULD-DEFER | Delta | Per-agent (1/2/3/4) |
+  |-------|----------|--------------|-------|---------------------|
+  | 1     | 5        | 9            | —     | 2/1/1/1             |
+  | 2     | 3        | 4            | -7    | 1/1/1/0             |
+  | 3     | 1        | 1            | -5    | 1/0/0/0             |
 
-  Trajectory: "5 → 3 → 1".
+  Trajectory: "5 → 3 → 1". Delta is the change in findings to apply
+  (MUST-FIX + SHOULD-DEFER).
 
   ### Cap-overflow guard
   If in the current round any agent has cap-overflow MUST-FIX > 0,
@@ -302,14 +420,15 @@
 
   ### Persistence-index
   P = |MUST-FIX that survived fixes and did not resurface in another wrapper| /
-      |all unique MUST-FIX across all rounds|. Source — the Changelog.
+      |all unique MUST-FIX across all rounds|. Source — the ledger.
   - **P > 0.7** → "true convergence" label (fixes close real
     problems).
   - **P < 0.5** → one of the livelock triggers (see below).
   - **Round 1**: P = N/A (requires ≥2 rounds; livelock=false on N/A).
 
   ### Intersection-key
-  A match on the key `(plan section) + (triggered test name)`. The 8
+  A match on the key `(place) + (triggered test name)`, where the place is
+  the stable name defined in Places and settled decisions. The 8
   canonical test-names: Bug-recurrence, No-new-abstractions, Not-discoverable,
   Not-already-addressed, Evidence, Common-case, Internal-contradiction,
   Claim-unresolvable.
@@ -318,7 +437,7 @@
   `livelock = (P < 0.5) AND (intersection with previous round < 50%) AND (MUST-FIX count NOT monotonically decreasing over the last 2 rounds)`
   All three ANDs are mandatory (BOTH signals + count stalls). Round 1: livelock=false.
   Intersection metric: Jaccard `|R_n ∩ R_{n-1}| / |R_n ∪ R_{n-1}|` over the
-  set of keys `(section, test)`.
+  set of keys `(place, test)`.
 
   ### Novelty-stall condition (independent of livelock)
   `novelty-stall = (round ≥ 5) AND (each of the last 3 rounds produced ≥1 HIGH MUST-FIX whose intersection-key does not appear in any previous round)`
@@ -327,9 +446,23 @@
   brand-new blocker every round. Round < 5: novelty-stall=false. This signal
   does NOT replace livelock — both are computed independently.
 
+  ### Recurring place (independent of both)
+  `recurring-place = the same place carried a HIGH MUST-FIX in ≥3 different rounds`
+  The opposite of novelty-stall: one place that will not stay fixed. It needs
+  a decision, not a fourth patch.
+
+  ### Refix-stall
+  `refix-stall = in each of the last 2 fix phases, ≥50% of the replaced lines had been written by earlier fix phases`
+  The review is reviewing its own repairs.
+
+  ### Yield-stall
+  `yield-stall = (round ≥ 4) AND (findings to apply, MUST-FIX + SHOULD-DEFER, have not gone down over the last 3 rounds)`
+  Agents will always find something to remark on; this stops the loop when
+  the remarks no longer shrink.
+
   ### Trajectory label (over the last 3 rounds)
-  - "converging" — MUST-FIX monotonically decreasing AND livelock=false AND novelty-stall=false
-  - "oscillating" — MUST-FIX ±1 without a trend AND livelock=false AND novelty-stall=false
+  - "converging" — findings to apply monotonically decreasing AND livelock=false AND novelty-stall=false
+  - "oscillating" — findings to apply ±1 without a trend AND livelock=false AND novelty-stall=false
   - "diverging" — livelock=true → "(!) divergence" + diff
   - "productively non-converging" — novelty-stall=true AND livelock=false → "(!) novelty-stall" + list of unique HIGH MUST-FIX of the last 3 rounds
   - On livelock=true AND novelty-stall=true → label "diverging" (livelock takes priority)
@@ -338,7 +471,7 @@
   classification of a finding from the previous round — mark the trajectory as
   "influenced by clarification, not by plan changes".
 
-  If there is no history — the current round + a hint "add a v1 section to the plan".
+  If there is no history — the current round only.
 
   Edge cases for intersection-key (multi-test bullets, composite agent,
   fallback keys for non-structured plans) — see the Edge case rulebook
@@ -346,37 +479,54 @@
 
   ## Findings layout (per agent)
   - **MUST-FIX** (orchestrator cap 5/3/3/3 post-hoc)
-  - **SHOULD-DEFER** (≤5 own-bullets + unlimited cap-overflow, backlog as separate issues)
+  - **SHOULD-DEFER** (≤5 own-bullets + unlimited cap-overflow; verified in the fix phase, then applied or rejected)
   - **REQUIRES CLARIFICATION** (0-2, handled by the clarification gate)
   - If nothing — "NO MUST-FIX"
 
   ## Convergence verdict
 
-  - Total MUST-FIX: N. Each MUST-FIX + SHOULD-DEFER with its agent indicated.
-  - **MUST-FIX == 0** AND all CLARIFICATION closed (by answer, explicit
-    deferral, or auto-default on silence) AND no agent in quarantine
-    → plan ready, ExitPlanMode. On quarantine — partial-coverage requires
-    user-confirm. An unclosed clarification = plan NOT ready.
-  - **MUST-FIX 1-3** → update the plan with only these fixes, re-run the review.
-    Exceptions: livelock=true → Livelock-escape; novelty-stall=true
-    → Novelty-stall escape.
-  - **MUST-FIX > 3** → replan, scope down to MVP. Exceptions: livelock
-    OR novelty-stall (the escape branches take priority over replanning).
+  - Total MUST-FIX: N, SHOULD-DEFER: M. Each with its agent indicated.
+  - **Nothing to apply** (MUST-FIX == 0 AND SHOULD-DEFER == 0) AND all
+    CLARIFICATION closed (by answer, explicit deferral, or auto-default on
+    silence) AND no agent in quarantine → plan ready, ExitPlanMode. On
+    quarantine — partial-coverage requires user-confirm. An unclosed
+    clarification = plan NOT ready.
+  - **Anything to apply** → FIX PHASE, fix check, next round. The plan is
+    also ready when a fix phase applied nothing (every finding was rejected
+    on verification): the plan did not change, and another round would only
+    re-roll the dice.
+    Exceptions: the escape branches below take priority.
+  - **MUST-FIX > 3** in one round → say so: re-planning to an MVP scope may
+    be better than patching. The user decides; the default is to go on.
   - **Livelock-escape**: if round ≥ 3 AND MUST-FIX ≥ 1 AND livelock=true
     → stop, emit a diff of the diverging findings and AskUserQuestion: reduce
-    scope / change approach / accept as ready under risk. **Default on
+    scope / change approach / continue fixing under risk. **Default on
     silence**: halt the round WITHOUT ExitPlanMode, mark "forced-continuation
     under risk". ExitPlanMode under livelock — ONLY on an explicit non-default
     user-confirm.
   - **Novelty-stall escape**: if novelty-stall=true (round ≥ 5)
     → stop, emit the list of unique HIGH MUST-FIX of the last 3 rounds
-    and AskUserQuestion: reduce scope to MVP / change approach / accept as
-    ready with a backlog / continue one more round under risk. **Default
+    and AskUserQuestion: reduce scope to MVP / change approach / stop and
+    keep a backlog / continue one more round under risk. **Default
     on silence**: halt the round WITHOUT ExitPlanMode, mark "novelty-stall
     forced-continuation". ExitPlanMode under novelty-stall — ONLY on an
     explicit non-default user-confirm.
-  - Statistics: how many fixes were applied to the plan + a stability forecast
-    for the next round.
+  - **Recurring-place escape**: → stop, name the place and the rounds, and
+    AskUserQuestion: decide this place myself / continue fixing / stop here.
+    **Default on silence**: halt WITHOUT ExitPlanMode.
+  - **Refix-stall escape**: → stop and AskUserQuestion: stop here / continue
+    one more round / change approach. **Default on silence**: halt WITHOUT
+    ExitPlanMode.
+  - **Yield-stall escape**, and the hard limit of 12 rounds: → AskUserQuestion:
+    apply this round then stop / continue one more round / stop without
+    applying. **Default on silence**: apply this round's findings through the
+    fix phase and the fix check, then stop.
+  - Policy options the user may choose at invocation instead of the defaults:
+    stop at the first round without a MUST-FIX (its SHOULD-DEFER findings
+    still go through the fix phase and the fix check); or leave SHOULD-DEFER
+    findings unapplied (report them only).
+  - Statistics: findings applied / rejected / deferred, lines of earlier
+    fixes re-edited, and a stability forecast for the next round.
 
   ## Edge case rulebook
 
@@ -384,28 +534,26 @@
   - **No "Context" section in the plan**: Agent 3 + Test 1 disabled. Raise a
     CLARIFICATION "state the original problem in one phrase". Without an
     answer: mark the round "Context undefined, results under risk".
-  - **Empty Changelog (Round 1)**: Test 4 (Not-already-addressed) auto-pass;
+  - **Empty ledger (Round 1)**: Test 4 (Not-already-addressed) auto-pass;
     persistence-index = N/A. Trajectory label = "N/A (from round 2)".
   - **Silent user**: apply each item's "Default on silence"; mark
     "explicit deferred (auto-default)". The session is not blocked.
 
   ### Orchestrator-only (computation rules, the agent does not interpret)
-  - **Round counter authority**: round = count(`### vN` sections in the plan's
-    Changelog) + 1. The current open round = N+1, where N is the last
-    recorded v-section. Absence of v-sections → round = 1, marked
-    "history absent, livelock=false and novelty-stall=false until v2".
-    If the user applied changes but did not add a v-section — the orchestrator
-    MUST raise a CLARIFICATION "detected plan diff without a v-section,
-    confirm the round number" before computing convergence metrics.
+  - **Round counter authority**: round = number of rounds in the ledger's
+    round table + 1. The plan's text plays no part: a plan needs no Changelog
+    and no vN sections, and the fix phase does not write them.
   - **Multi-test bullets** (1 finding → ≥2 tests, format `+ [test: X] + [test: Y]`):
     a separate intersection-key per test; numerator += 1 per test, denominator
     sums all of them.
-  - **Composite agent** (`[agent: 1+2]`): a single key per (section, test),
-    denominator += 1 — this is attribution, not a split.
-  - **Fallback keys for non-structured plans**: section missing → key
+  - **Composite agent** (`[agent: 1+2]`): a single key per (place, test),
+    denominator += 1 — this is attribution, not a split. Findings of several
+    agents about one place get ONE patch and ONE ledger line.
+  - **Fallback keys for non-structured plans**: place missing → key
     = normalized quote (lowercase, 100 chars, collapse ws). Test
     missing → test = agent name. Findings with both N/A are excluded from
     persistence/intersection.
   - **Gate-merge priority** (if quarantine active): quarantine-confirm >
-    livelock-escape > novelty-stall-escape > partial-coverage-confirm >
-    clarifications. Cap=4 in a single AskUserQuestion call.
+    livelock-escape > novelty-stall-escape > recurring-place > refix-stall >
+    yield-stall > partial-coverage-confirm > clarifications. Cap=4 in a
+    single AskUserQuestion call.

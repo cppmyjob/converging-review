@@ -1,10 +1,25 @@
 {
+  "stopRule": "no-findings",
+  "applyScope": "all",
+  "maxRounds": 12,
+
+  "fixBudgetLines": 20,
+  "gateMaxIterations": 2,
+
   "antiOverconfidencePctHigh": 0.6,
   "livelockJaccardMax": 0.5,
   "livelockPIndexMax": 0.5,
   "noveltyStallMinRound": 5,
   "noveltyStallWindow": 3,
+  "recurrenceThreshold": 3,
+  "yieldStallMinRound": 4,
+  "yieldStallWindow": 3,
+  "refixStallRounds": 2,
+  "refixStallRatio": 0.5,
+  "refixStallMinLines": 10,
   "confidenceCollapseRounds": 3,
+  "transRoundEscalationMinRounds": 3,
+  "replanMustFixThreshold": 3,
   "capOverflowMustFixThreshold": 3,
   "perAgentCaps": {
     "av": 5,
@@ -16,7 +31,5 @@
   "hardCeilingPerAgent": 8,
   "wordsPerFinding": 100,
   "largePlanLOC": 500,
-  "transRoundEscalationMinRounds": 3,
-  "parseRetryBudget": 2,
-  "concurrentSessionWaitMs": 2000
+  "parseRetryBudget": 2
 }
