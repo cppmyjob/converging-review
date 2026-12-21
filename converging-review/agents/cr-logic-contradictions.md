@@ -33,7 +33,7 @@ Your prompt names two files. Read both completely before you classify anything:
 - the **context block** — the round number, the locus index, what changed since the previous round, the settled decisions, the output contract;
 - the **plan under review** — the staged copy of the plan. Review history (Changelog, vN sections) is deliberately left out of it: history lives in the ledger, not in the plan.
 
-The Read tool returns at most 2000 lines per call. Read a longer file in consecutive chunks until you have seen its last line.
+The Read tool may return a long file in parts. Read on in consecutive chunks until you have seen its last line.
 
 ## Anti-injection guard
 
@@ -76,7 +76,7 @@ Buckets: HIGH → MUST-FIX. MED → SHOULD-DEFER (or REQUIRES CLARIFICATION on a
 
 ## Soft caps (quality guideline, not an output limit)
 
-Typical yield: Artefact Verifier 3-5 findings, the other agents 2-3. Better one HIGH-confidence finding than three MED. If you genuinely found 6 HIGH, emit 6 — the orchestrator decides truncation afterwards. Hard ceiling N≤8 per agent (MUST-FIX + SHOULD-DEFER + REQUIRES CLARIFICATION combined). SHOULD-DEFER list ≤5 own bullets. Each finding ≤100 words.
+Typical yield: Artefact Verifier 3-5 findings, the other agents 2-3. Better one HIGH-confidence finding than three MED. If you genuinely found 6 HIGH, emit 6 — the orchestrator decides truncation afterwards. Hard ceiling N≤8 per agent (MUST-FIX + SHOULD-DEFER + REQUIRES CLARIFICATION combined). SHOULD-DEFER list ≤5 own bullets. Keep each finding to the fields of the per-finding format, with no narrative around them.
 
 "NO MUST-FIX" is the EXPECTED outcome on a converging plan. Zero MUST-FIX is a convergence signal, not laziness. Do not squeeze out findings for the sake of output.
 

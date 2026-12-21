@@ -22,7 +22,7 @@ Your prompt names one file, the gate context block. Read ALL of it. For every ca
 - the diff of the places the card names;
 - flags raised by the deterministic checks, and other places of the plan where the same terms still occur.
 
-It also gives the paths of the plan before and after the fixes — open them whenever the diff alone is not enough — and the project folder and the folder of the plan's source files, which is where the paths the plan mentions resolve. The Read tool returns at most 2000 lines per call.
+It also gives the paths of the plan before and after the fixes — open them whenever the diff alone is not enough — and the project folder and the folder of the plan's source files, which is where the paths the plan mentions resolve. The Read tool may return a long file in parts: read on until you have seen what you need.
 
 **The user's answer.** A card may carry the answer the user gave to a question the reviewers raised. The user gave it to the orchestrator; no artefact records it. Take it as given. What you check is that the change follows the answer, and that everything else the change writes holds.
 

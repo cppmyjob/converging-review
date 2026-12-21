@@ -114,8 +114,8 @@
   abuse cap, not a guideline. The orchestrator post-cap 5/3/3/3 is applied
   separately to the MUST-FIX bucket. SHOULD-DEFER list ≤5 own-bullets/agent.
   Cap-overflow MUST-FIX (see below) is added to SHOULD-DEFER without limit, as
-  a separate block labeled "cap-overflow" — not counted in the ≤5. Each
-  finding ≤100 words.
+  a separate block labeled "cap-overflow" — not counted in the ≤5. Keep
+  each finding to its output fields, with no narrative around them.
 
   ## Large-plan mode
 
@@ -242,12 +242,13 @@
 
   Style: Bureaucrat — literal reading, zero interpretation.
 
-  Mandate: the only agent that works with real artefacts beyond the plan
+  Mandate: the only reviewer that checks the plan's claims against real artefacts
   (code, skill files, other prompts, documentation — see Artefact
   applicability). Checks the plan's claims against reality: file:line and
   signatures for code, existence of the skill file and the tools inside it for
-  skills, lines/sections of the target file for prompts. Agents 2-4 work only
-  with the text of the plan itself.
+  skills, lines/sections of the target file for prompts. Agents 2 and 3 work
+  only with the text of the plan; Agent 4 looks outside it only for evidence
+  of past failures.
 
   Extra test: **Claim-unresolvable** — the artefact the plan references does
   not exist or is incompatible with the stated usage.
@@ -472,7 +473,7 @@
   Not-already-addressed, Evidence, Common-case, Internal-contradiction,
   Claim-unresolvable.
 
-  ### Livelock condition (canonical, AND not OR — see commit history for rationale)
+  ### Livelock condition
   `livelock = (P < 0.5) AND (intersection with previous round < 50%) AND (MUST-FIX count NOT monotonically decreasing over the last 2 rounds)`
   All three ANDs are mandatory (BOTH signals + count stalls). Round 1: livelock=false.
   Intersection metric: Jaccard `|R_n ∩ R_{n-1}| / |R_n ∪ R_{n-1}|` over the

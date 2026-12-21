@@ -29,7 +29,6 @@
   },
   "softCapOwnBullets": 5,
   "hardCeilingPerAgent": 8,
-  "wordsPerFinding": 100,
   "largePlanLOC": 500,
   "parseRetryBudget": 2
 }

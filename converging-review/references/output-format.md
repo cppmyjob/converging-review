@@ -21,7 +21,7 @@ Each finding in MUST-FIX / SHOULD-DEFER / REQUIRES CLARIFICATION buckets contain
 | 5) Minimal fix | Localised correction ≤20 units | "Name `onFailure` in task 1.2 and in D2" |
 | 6) Confidence | HIGH / MED / LOW | HIGH |
 
-Each finding ≤100 words.
+Keep each finding to these fields, with no narrative around them.
 
 ## JSON marker block schema
 

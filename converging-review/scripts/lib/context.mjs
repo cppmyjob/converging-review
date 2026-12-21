@@ -77,7 +77,7 @@ export function reviewerContext(input) {
   out.push(`**Context section in plan**: ${contextPresent ? 'present' : 'ABSENT — Test 1 disabled, cr-completeness disabled'}`);
   out.push(
     `**Plan under review**: ${planFile} (${planLines} lines). Read ALL of it before you classify anything. ` +
-      'The Read tool returns at most 2000 lines per call: read the file in consecutive chunks until you have seen the last line.'
+      'The Read tool may return a long file in parts: read on in consecutive chunks until you have seen the last line.'
   );
   out.push(...locationLines(input));
   out.push('');
@@ -153,7 +153,7 @@ export function reviewerContext(input) {
 export function dispatchPrompt(agent, round, contextFile, planFile, planLines) {
   return (
     `Converging Review, round ${round}. Your context block (role, rules, locus index, settled decisions, output contract) is in ${contextFile}. ` +
-    `The plan under review is in ${planFile} (${planLines} lines). Read BOTH files completely before reviewing — the plan in chunks of at most 2000 lines. ` +
+    `The plan under review is in ${planFile} (${planLines} lines). Read BOTH files completely before reviewing, in consecutive chunks if the Read tool returns only part of one. ` +
     'Then perform your review and end with the JSON marker block and the trailer line, as the context block specifies.'
   );
 }

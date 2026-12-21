@@ -13,11 +13,11 @@ A finding is a candidate for the plan only if it passes ALL FOUR tests below. Th
 
 ### Test 1 — Bug-recurrence
 
-Without the fix, the scenario from the plan's Context section cannot complete on happy path (deterministically blocked, OR ≥70% reproducibility per the user's deviation note). For non-code artefacts, "happy path" maps to the artefact's primary completion criterion (skill triggers correctly, prompt produces specified output, document section renders, etc.).
+Without the fix, the scenario from the plan's Context section cannot complete on happy path (deterministically blocked). For non-code artefacts, "happy path" maps to the artefact's primary completion criterion (skill triggers correctly, prompt produces specified output, document section renders, etc.).
 
 ### Test 2 — No-new-abstractions
 
-The fix is implementable in ≤20 units of change (see Artefact applicability table in the parent SKILL.md for unit definitions per artefact type). A new abstraction, service, endpoint, skill umbrella, prompt section, config system, cache, or circuit-breaker is **scope creep, NOT a blocker**.
+The fix is implementable in ≤20 units of change (see the Artefact applicability table in any of the four reviewer agent definitions, such as `agents/cr-artefact-verifier.md`, for unit definitions per artefact type). A new abstraction, service, endpoint, skill umbrella, prompt section, config system, cache, or circuit-breaker is **scope creep, NOT a blocker**.
 
 ### Test 3 — Not-discoverable-at-dev-time
 
@@ -29,7 +29,7 @@ Read the "Settled decisions (ledger)" section of the context block: what earlier
 
 ### Fallbacks
 
-- No "Context" section → Test 1 disabled, cr-completeness agent disabled (see edge-cases.md → Agent-read).
+- No "Context" section → Test 1 disabled, cr-completeness agent disabled (see edge-cases.md → Reviewer cases).
 - Empty ledger (round 1) → Test 4 auto-passes.
 
 ## Confidence levels
@@ -65,9 +65,7 @@ If an agent has n≥4 findings AND ≥60% are HIGH, re-test every HIGH. Typical 
 
 Defends against anti-Bayesian confidence drift in multi-round debate (LLMs tend to grow more confident across rounds even when given counter-evidence; see arXiv 2505.19184).
 
-If the share of HIGH among MUST-FIX strictly increases for ≥2 consecutive rounds (e.g. 40% → 55% → 70%), auto-downgrade the weakest HIGH to MED. Weakest = least specific artefact citation; ties broken first-seen. Findings with exact verifiable artefact citations (file:line + snippet, real API name) are protected.
-
-Round 1-2: guard disabled (a trend requires ≥3 rounds).
+If the share of HIGH among MUST-FIX strictly increases over the last `transRoundEscalationMinRounds` (3) rounds, `record.mjs` adds a note to the verdict: "re-check the HIGH classifications". Nothing is downgraded automatically.
 
 ## Decoupled critique-revision pipeline (per finding)
 

@@ -18,8 +18,6 @@ The mechanics live in Node scripts under `${CLAUDE_SKILL_DIR}/scripts/`. Each pr
 
 Run every script from the project folder (the session's working directory). State is kept in `<project>/.claude/converging-review/state/<plan-id>/`.
 
-`Agent` (formerly `Task`) is the dispatch tool name as of Claude Code v2.1.63 — `Task` remains a backwards-compat alias.
-
 ## How far to go
 
 - The user asked for convergence ("until convergence", "до полной конвергенции", "apply", "fix it") → run the whole loop, without asking between rounds.
@@ -58,9 +56,9 @@ Agent(subagent_type: "cr-pre-mortem",           prompt: <reviewers.pm.prompt>)
 
 The prompt is short on purpose: the context block and the plan are files the reviewer reads itself. Do not paste the plan into the prompt.
 
-If `subagent_type` for custom agents is not accepted on this Claude Code version (per claude-code issue #20931), the orchestrator MUST hard-error with:
+If the Agent tool does not accept `subagent_type: "cr-..."`, stop and tell the user:
 
-> "Custom subagent dispatch unsupported on this Claude Code version. Subagents in `~/.claude/agents/cr-*.md` should be auto-discovered at session start across all your sessions per Claude Code subagent docs. If dispatch by `subagent_type: 'cr-*'` is failing despite auto-discovery (issue #20931 case), open a fresh Claude Code session in any cwd and re-run /converging-review. If still failing, run `claude --agent cr-artefact-verifier` to verify the agent file itself parses, then file an issue with `claude --version` output. Do not proceed with partial review."
+> "The cr-* review agents are not loaded. Claude Code loads agents from `~/.claude/agents/` or from the project's `.claude/agents/` when a session starts: check that the five `cr-*.md` files are in one of them, open a new session and re-run /converging-review. If it still fails, run `claude --agent cr-artefact-verifier` to check that the agent file parses. No review results were recorded."
 
 Do NOT attempt @-mention fallback inside a generic `general-purpose` Agent (subagents cannot spawn subagents per Claude Code docs).
 

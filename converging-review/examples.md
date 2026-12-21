@@ -74,7 +74,7 @@ The same finding in the JSON marker block — the only form the orchestrator rea
 ## Example 2 — Correct REQUIRES CLARIFICATION
 
 ```
-### CL-1 — CLI flag spelling: --agent vs --agents
+### LC-C1 — CLI flag spelling: --agent vs --agents
 
 Sub-section: lines 14, 177, 601 of plan.
 

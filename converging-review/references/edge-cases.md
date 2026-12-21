@@ -1,21 +1,21 @@
 # Edge Case Rulebook
 
 ## Contents
-- Agent-read section (every agent reads before classification)
+- Reviewer cases (cases that concern the reviewers; the agents do not read this file)
 - Orchestrator-only section (rules the scripts implement; agents do not interpret)
 
 ---
 
-## Agent-read
+## Reviewer cases
 
-Every agent reads this section before classification.
+Cases that concern the reviewers. The agents do not read this file: what they act on is in their agent definitions and context blocks; the rest is done by the orchestrator.
 
 ### No "Context" section in plan
 
-- cr-completeness agent disabled for this round.
+- The context block marks the Context section as ABSENT.
 - Test 1 (Bug-recurrence) disabled across all agents.
-- Orchestrator raises CLARIFICATION: "state the original problem in one sentence".
-- Without user response: round is marked "Context undefined, results under risk".
+- cr-completeness reports no findings and one CLARIFICATION: "state the original problem in one sentence".
+- Unanswered, that clarification gets a `needs-user` card like any other (see Silent user).
 
 ### Empty ledger (round 1)
 

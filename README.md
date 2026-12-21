@@ -14,7 +14,7 @@ The core trap: **a model cannot reliably review its own plan**. The same blind s
 
 | Agent | Role | What it looks for |
 |---|---|---|
-| 🧾 **Artefact Verifier** | Bureaucrat — literal reading, zero interpretation | Checks the plan's claims **against reality**: do the files, signatures, skill files, and tools the plan references actually exist (`file:line`). The only reviewer that goes beyond the plan's own text. |
+| 🧾 **Artefact Verifier** | Bureaucrat — literal reading, zero interpretation | Checks the plan's claims **against reality**: do the files, signatures, skill files, and tools the plan references actually exist (`file:line`). The only reviewer that checks the plan's claims against code and docs; Pre-mortem looks outside the plan only for evidence of past failures. |
 | ⚖️ **Logic Contradictions** | Lawyer — hostile reading | **Direct contradictions** between steps that make a consistent implementation impossible. Not "ambiguity" — an actual conflict. |
 | 🐞 **Completeness** | Debugger — step-by-step replay | Replays the original scenario from the "Context" section step by step and looks for **gaps that lead to a recurrence** of the original problem. |
 | 📟 **Pre-mortem** | On-call operator — pager in week one | **Operational failure modes**: what breaks in the first week under normal user behaviour (requiring evidence, not speculation). |
