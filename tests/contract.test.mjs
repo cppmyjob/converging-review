@@ -85,6 +85,18 @@ test('reviewer agent files share one set of rules, word for word', () => {
   for (const agent of REVIEWERS.slice(1)) assert.equal(shared(agent), reference, `${AGENT_TYPES[agent]}.md drifted from cr-artefact-verifier.md`);
 });
 
+test('the reviewers name the place to be changed first: the guard against repeated places relies on it', () => {
+  for (const agent of REVIEWERS) assert.match(read('agents', `${AGENT_TYPES[agent]}.md`), /lists both, the one to be changed first\./);
+  assert.match(read('references', 'output-format.md'), /several when the finding spans places, the one to be changed first/);
+});
+
+test('the skill pre-approves its own scripts, reading and the reviewers, and nothing that changes a file', () => {
+  const allowed = /^allowed-tools: (.+)$/m.exec(read('SKILL.md'))[1];
+  const scripts = 'Bash(node ${CLAUDE_SKILL_DIR}/scripts/*)';
+  assert.ok(allowed.includes(scripts), allowed);
+  assert.deepEqual(allowed.replace(scripts, '').trim().split(' ').sort(), ['Agent', 'AskUserQuestion', 'Glob', 'Grep', 'Read', 'WebFetch', 'WebSearch']);
+});
+
 test('the fix verifier and the gate agree on the verdict format', () => {
   const text = read('agents', `${AGENT_TYPES.gate}.md`);
   assert.match(text, new RegExp(`^name: ${AGENT_TYPES.gate}$`, 'm'));

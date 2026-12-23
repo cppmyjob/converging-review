@@ -77,21 +77,27 @@ export function computeMetrics(state, thresholds) {
   // Recurrence: the same place got findings in several different rounds. Not only blockers: the loop runs on every
   // finding that gets applied, and the third patch in a row to one text has already been a rewrite (patchChainMax).
   const flaggedRounds = new Map();
+  const mainRounds = new Map(); // the rounds with a finding about the place, that is, one that names it first
   rounds.forEach((r, i) => {
     for (const finding of (r.findings || []).filter(entry => isActionable(entry, thresholds))) {
-      for (const locus of finding.locus || []) {
-        if (!flaggedRounds.has(locus)) flaggedRounds.set(locus, new Set());
-        flaggedRounds.get(locus).add(i + 1);
-      }
+      (finding.locus || []).forEach((locus, position) => {
+        for (const map of position === 0 ? [flaggedRounds, mainRounds] : [flaggedRounds]) {
+          if (!map.has(locus)) map.set(locus, new Set());
+          map.get(locus).add(i + 1);
+        }
+      });
     }
   });
   const recurringLoci = [...flaggedRounds.entries()]
     .filter(([, set]) => set.size >= thresholds.recurrenceThreshold)
     .map(([locus, set]) => ({ locus, rounds: [...set].sort((p, q) => p - q) }));
-  // Ask again only every second repeat, so one stubborn place does not interrupt every round.
-  const recurrenceEscape = recurringLoci.some(
-    entry => entry.rounds.includes(round) && (entry.rounds.length - thresholds.recurrenceThreshold) % 2 === 0
-  );
+  // Ask when a finding of this round is about such a place. One that only mentions it says nothing about whether the
+  // place is settled, and broad sections such as "What Changes" are mentioned all the time.
+  // Ask again only every second time, so one stubborn place does not interrupt every round.
+  const unsettledLoci = recurringLoci.filter(({ locus, rounds: named }) => {
+    const reasons = named.slice(thresholds.recurrenceThreshold - 1).filter(n => mainRounds.get(locus)?.has(n));
+    return reasons[reasons.length - 1] === round && reasons.length % 2 === 1;
+  });
 
   // Yield-stall: the number of findings to apply has stopped going down.
   let yieldStall = false;
@@ -136,7 +142,8 @@ export function computeMetrics(state, thresholds) {
     livelock,
     noveltyStall,
     recurringLoci,
-    recurrenceEscape,
+    unsettledLoci,
+    recurrenceEscape: unsettledLoci.length > 0,
     yieldStall,
     refixStall,
     antiOverconfidenceWarning,
@@ -182,7 +189,7 @@ export function computeVerdict(state, metrics, thresholds) {
   } else if (metrics.noveltyStall) {
     verdict = ask('novelty-stall-escape', `Novelty-stall: each of the last ${thresholds.noveltyStallWindow} rounds produced a blocker at a place never flagged before.`, 'halt');
   } else if (metrics.recurrenceEscape) {
-    const places = metrics.recurringLoci.filter(entry => entry.rounds.includes(round)).map(entry => `${entry.locus} (rounds ${entry.rounds.join(', ')})`);
+    const places = metrics.unsettledLoci.map(entry => `${entry.locus} (rounds ${entry.rounds.join(', ')})`);
     verdict = ask('recurring-locus', `The same place gets findings round after round: ${places.join('; ')}. Patching it again is unlikely to settle it; it needs a decision.`, 'halt');
   } else if (metrics.refixStall && counts.actionable + counts.clarifications > 0) {
     verdict = ask('refix-stall', `Refix-stall: in the last ${thresholds.refixStallRounds} fix phases at least ${Math.round(thresholds.refixStallRatio * 100)}% of the rewritten lines were lines written by earlier fix phases.`, 'halt');

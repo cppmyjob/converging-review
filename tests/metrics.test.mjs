@@ -51,6 +51,35 @@ test('a quiet first round is confirmed unless the artefact verifier reports chec
   assert.equal(checked.decision, 'converged');
 });
 
+test('a repeated place is asked about when a finding of this round is about it, not when one only mentions it', () => {
+  const about = (main, ...mentioned) => ({ ...remark(main), locus: [main, ...mentioned] });
+  const rounds = (...list) => state(list.map(findings => [findings].flat()));
+
+  // Flagged in four rounds, but the only finding left is about something else: the review was almost done.
+  const mentioned = rounds(about('proposal#what-changes'), about('proposal#what-changes', 'tasks#1'), about('tasks#2'), about('proposal#what-changes'), about('tasks#3', 'proposal#what-changes'));
+  assert.deepEqual(computeMetrics(mentioned, base).recurringLoci, [{ locus: 'proposal#what-changes', rounds: [1, 2, 4, 5] }]);
+  assert.equal(computeMetrics(mentioned, base).recurrenceEscape, false);
+
+  // One step was wrong four rounds in a row, first in passing, then as the subject; the section named beside it is not asked about.
+  const step = rounds(about('tasks#1'), about('design#context', 'tasks#8.2', 'design#d10'), about('design#risks', 'tasks#8.2', 'design#d10'), about('tasks#8.2', 'design#d10'), about('tasks#8.2', 'design#d10'));
+  const verdict = verdictOf(step);
+  assert.equal(verdict.reason, 'recurring-locus');
+  assert.match(verdict.message, /round after round: tasks#8\.2 \(rounds 2, 3, 4, 5\)\. /);
+
+  // Every second time counts from the first question, not from the fourth round that names the place.
+  const d1 = about('design#d1');
+  const later = [d1, d1, d1, about('tasks#9', 'design#d1'), d1, d1, d1];
+  const asked = [4, 5, 6, 7].filter(n => computeMetrics(rounds(...later.slice(0, n)), base).recurrenceEscape);
+  assert.deepEqual(asked, [5, 7]);
+
+  // The question belongs to the round with the finding: when the next one finds nothing, the plan is ready.
+  assert.equal(verdictOf(rounds(d1, d1, d1, d1)).reason, 'recurring-locus');
+  assert.equal(verdictOf(rounds(d1, d1, d1, d1, [])).decision, 'converged');
+
+  // A finding whose places could not be resolved has none to count.
+  assert.deepEqual(computeMetrics(rounds({ ...remark(), locus: [] }), base).recurringLoci, []);
+});
+
 test('missing reviewer output blocks a clean verdict', () => {
   const verdict = verdictOf(state([[remark()], { findings: [], quarantined: ['lc'] }]));
   assert.equal(verdict.decision, 'ask');

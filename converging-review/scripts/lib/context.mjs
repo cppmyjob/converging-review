@@ -93,7 +93,7 @@ export function reviewerContext(input) {
   }
 
   out.push('## Locus index (closed list — use these ids in the `locus` field)');
-  out.push('Every finding names the place or places it is about with ids from this list, copied exactly. The ids stay the same from round to round; that is how the orchestrator recognises a place that keeps getting flagged. If a finding concerns two places (a contradiction, a claim repeated elsewhere), list both.');
+  out.push('Every finding names the place or places it is about with ids from this list, copied exactly. The ids stay the same from round to round; that is how the orchestrator recognises a place that keeps getting flagged. If a finding concerns two places (a contradiction, a claim repeated elsewhere), list both, the one to be changed first.');
   out.push('');
   for (const locus of index.loci) out.push(`- \`${locus.id}\` — ${clip(locus.title, 90)} (line ${locus.line})`);
   out.push('');

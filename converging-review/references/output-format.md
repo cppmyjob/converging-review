@@ -69,7 +69,7 @@ The orchestrator works from this block alone. A finding that exists only in the 
 | `round` | The round number from the context block |
 | `counters` | Self-critique counts; `claims_checked` (Artefact Verifier only) is the number of plan claims an artefact was opened for |
 | `id` | `AV-1`, `LC-2`, …; clarification items `AV-C1`, … The orchestrator prefixes the round: `r3.AV-1` |
-| `locus` | Ids from the locus index of the context block, copied exactly; several when the finding spans places |
+| `locus` | Ids from the locus index of the context block, copied exactly; several when the finding spans places, the one to be changed first |
 | `section` | The same place in words, for the human reader |
 | `test` | Triggered test name: `Claim-unresolvable`, `Internal-contradiction`, `Bug-recurrence`, `Evidence`, `Common-case` or one of the other shared tests; two tests are written `X + Y` |
 | `confidence` | `HIGH`, `MED` (default) or `LOW` |

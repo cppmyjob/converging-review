@@ -131,7 +131,7 @@ Verdict: the novelty-stall guard fires.
 
 This catches plans that are "productive" (each round closes the previous bug) but never actually converge — every fix introduces a fresh bug at a new locus. The plan is producing motion without progress; user must decide whether to scope down or accept the backlog.
 
-The opposite pattern has its own guard: when the SAME place gets findings in four different rounds, the verdict is `reason: "recurring-locus"` — that place needs a decision, not one more patch.
+The opposite pattern has its own guard: when a finding is about a place that has now had findings in four different rounds, the verdict is `reason: "recurring-locus"` — that place needs a decision, not one more patch.
 
 ---
 

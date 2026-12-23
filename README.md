@@ -148,7 +148,7 @@ The number of attempts became three because the plan's own test expects it. If n
 
 Round 1 brought ten findings, because the reviewers do not see each other's work and several of them reported the same defect. They came down to two fixes: the handler, with its warning about `reset()`, and the number of attempts. Two more findings were true but beyond the plan's scope. Both findings of round 2 were about one comment in the code, `Called once for every failed request`: retries make it false, so task 1.2 now has it changed. Round 3 found nothing.
 
-This is the best of three reviews of this plan. The other two made the same two fixes, but did not write the warning about `reset()` into the plan.
+This is the best of six reviews of this plan. The other five made the same two fixes, but did not write the warning about `reset()` into the plan.
 
 ## Why not just ask for a review?
 
@@ -156,7 +156,7 @@ Often that is enough. Open a fresh session, because the one that wrote the plan 
 
 | | One fresh session, asked once | This skill |
 |---|---|---|
-| The plan above, `medium` effort | Both mistakes and the trap, in each of three tries.<br>20 seconds, $0.08 | Both mistakes in each of three reviews, the trap in one of them.<br>2 to 4 minutes, $1.83 to $2.81 |
+| The plan above, `medium` effort | Both mistakes and the trap, in each of three tries.<br>20 seconds, $0.08 | Both mistakes in each of six reviews, the trap in one of them.<br>2 to 5 minutes, $1.80 to $2.93 |
 | A real plan of 473 lines, `medium` | 5 of the 7 real problems, in each of three tries.<br>3 minutes, $2.50 | 6 of 7.<br>19 minutes, $25 |
 | The same plan, `xhigh` | 5, 5 and 6 of 7.<br>4 minutes, $3 | All 7.<br>35 minutes, $40 |
 | What you end up with | A list | A fixed plan |
@@ -286,9 +286,24 @@ The limits of the stop rules are in the same file. To change single values for o
 
 - The reviewers can read files and search the project and the web. They cannot edit anything.
 - The plan's own files are the only files of yours that the review is meant to change.
-- Pre-approved, so Claude does not ask: the skill's own scripts (not every `node` command), web search and fetch, and the Write tool, which saves the reports and the decisions. The plan is meant to be changed with the Edit tool, which follows your session's permission mode. That is an instruction and not a lock: Write can change any file.
+- Pre-approved, so Claude does not ask: the skill's own scripts (not every `node` command), reading and searching files, web search and fetch, and starting the reviewers. The scripts write nothing but the history of the review. For every other change, to the plan or to anything else, your session's permission mode decides.
 - The history of a review is kept in `<project>/.claude/converging-review/state/<plan>/`: `ledger.md` with every decision and its evidence, and the plan as each round read it, from the first round on. Add `.claude/converging-review/state/` to your `.gitignore`.
-- Claude Code protects the `.claude` folder. In some permission modes it asks before it saves a file there, although Write is pre-approved. Set `CR_STATE_DIR` to keep the history in another folder.
+- Claude Code protects the `.claude` folder. In `auto` mode it decides by itself whether the review may save its notes there, and so it does in plan mode if you have `auto` mode. Otherwise it asks; you can allow it for the whole session.
+- What a skill has pre-approved holds for one turn of the conversation, so Claude may ask about the scripts again later in a review.
+
+To be asked neither about the notes nor about the scripts, put this into `~/.claude/settings.json`, with the full path of your home folder (on Windows `C:/Users/you/…`, with forward slashes), and `.converging-review/` into your `.gitignore`. Leave it out if you review in plan mode, where Claude may not write to such a folder.
+
+```json
+{
+  "env": { "CR_STATE_DIR": ".converging-review" },
+  "permissions": {
+    "allow": [
+      "Bash(node /home/you/.claude/skills/converging-review/scripts/*)",
+      "Edit(.converging-review/**)"
+    ]
+  }
+}
+```
 
 </details>
 

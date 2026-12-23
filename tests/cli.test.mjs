@@ -108,6 +108,7 @@ test('a review runs from the first round to convergence', async t => {
     const context = readFileSync(join(begin.stateDir, 'ctx.r1.av.md'), 'utf-8');
     assert.match(context, /`tasks#1\.2` — 1\.2 Unlock the form/);
     assert.match(context, /`design#d1` — D1 — Retry policy/);
+    assert.match(context, /list both, the one to be changed first\./);
     assert.ok(!context.includes('Settled decisions'));
     assert.ok(!context.includes('Changed since the previous round'));
     // The staged copy lives in the state folder: the reviewer is told where the real files are.
@@ -896,6 +897,21 @@ test('a side defect does not lock the round once the user has ruled on the faile
   assert.equal(c.gate().next, 'next-round');
   c.begin();
   assert.match(c.context(2), /side defect at step-1: Step 1 now disagrees\./);
+});
+
+test('begin.mjs refuses an option it does not know and starts nothing', () => {
+  const c = casePlan('misspelt');
+  for (const misspelt of ['--forced', '--force=true']) assert.match(c.begin(misspelt).json.error, new RegExp(`unknown option ${misspelt}\\n`));
+  assert.ok(!existsSync(join(stateDir, 'misspelt')), 'no state was written');
+  assert.equal(c.begin('--force').json.round, 1);
+});
+
+test('the user accepts a missing reviewer once, also when the gate then stops on something else', () => {
+  const c = casePlan('accepted-once');
+  c.review({ lc: [c.finding('LC-1', 'step-1')] }, { missing: ['pm'] });
+  assert.equal(c.gate('--accept-partial-coverage').next, 'resolve-blocking'); // the finding has no card yet
+  c.add([{ findings: ['r1.LC-1'], disposition: 'rejected', reason: 'No.', evidence: ['plan: step-1'] }]);
+  assert.equal(c.verdict(c.gate(), { 'F-1': true }).next, 'converged');
 });
 
 test('history of the previous skill version can be adopted', () => {

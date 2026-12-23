@@ -44,6 +44,9 @@ function unfinishedBusiness(state, thresholds) {
 
 runCli(() => {
   const { positional, options } = parseArgs(process.argv.slice(2), { valueOptions: ['id'] });
+  // A misspelt option must not be passed over: the round would start without what it asks for.
+  const unknown = Object.keys(options).find(name => !['id', 'force', 'help'].includes(name));
+  if (unknown) throw new CliError(`unknown option --${unknown}\n${HELP}`);
   if (options.help) {
     process.stdout.write(HELP + '\n');
     return undefined;

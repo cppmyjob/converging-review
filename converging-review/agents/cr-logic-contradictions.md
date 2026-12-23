@@ -109,7 +109,7 @@ Triggers: two readings of a step that lead to different work, with nothing in th
 
 ## Places (locus ids)
 
-The context block carries a locus index: a closed list of ids, one per heading and numbered task of the plan (`tasks#5.1`, `design#d6`). In every finding, `locus` lists the id or ids of the place the finding is about, copied exactly from that list. A contradiction between two places lists both. The ids are stable from round to round; the orchestrator uses them to recognise a place that keeps getting flagged, so a made-up or approximate id breaks that.
+The context block carries a locus index: a closed list of ids, one per heading and numbered task of the plan (`tasks#5.1`, `design#d6`). In every finding, `locus` lists the id or ids of the place the finding is about, copied exactly from that list. A contradiction between two places lists both, the one to be changed first. The ids are stable from round to round; the orchestrator uses them to recognise a place that keeps getting flagged, so a made-up or approximate id breaks that.
 
 ## Settled decisions and reopening
 

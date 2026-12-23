@@ -172,7 +172,8 @@
   the heading's first words; in a multi-file plan, prefixed by the file
   (tasks 5.1, design D6). The same place gets the same name in every round —
   that is how a place that keeps getting flagged is recognised. A finding
-  that spans two places (a contradiction) names both.
+  that spans two places (a contradiction) names both, the one to be changed
+  first.
 
   **Settled decisions.** From round 2 on, agents receive the ledger: fixes
   that were applied, findings that were rejected, questions the user
@@ -477,7 +478,7 @@
   does NOT replace livelock — both are computed independently.
 
   ### Recurring place (independent of both)
-  `recurring-place = the same place got findings to apply in ≥4 different rounds`
+  `recurring-place = a finding of this round is about a place (names it first) that got findings to apply in ≥4 different rounds`
   The opposite of novelty-stall: one place that will not stay fixed. It needs
   a decision, not one more patch.
 

@@ -2,6 +2,23 @@
 
 The version of an installed copy is in the first lines of its `SKILL.md`, under `metadata`.
 
+## 2.1.0 (2026-12-23)
+
+Fewer rights for the skill, and fewer needless stops.
+
+**Changed**
+
+- The Write tool is no longer pre-approved. It let Claude change any file without asking, and it did nothing for the review's own notes: Claude Code protects the `.claude` folder and in some modes asks about them either way. The [README](README.md#settings-and-details) now says how to avoid those questions.
+- The review no longer stops because a finding mentions, in passing, a place that has had findings in four rounds. It stops when a finding is about such a place. In four long trial reviews the old rule stopped three, two of them for nothing.
+- Where Claude can wait for a reviewer (`claude -p`, the Agent SDK), it now does. The pre-approved scripts then stay pre-approved until the review is over.
+- `begin.mjs` refuses an option it does not know instead of passing over it.
+
+**Fixed**
+
+- When you accept a round in which a reviewer gave no answer, the skill remembers it. Before, it could ask again if the check of the fixes had stopped for another reason.
+
+Copy the agents as well when you update. A review in progress goes on where it was.
+
 ## 2.0.0 (2026-12-23)
 
 The review now fixes the plan itself, and checks its own fixes.

@@ -126,7 +126,11 @@ runCli(() => {
   round.gate = round.gate || { recorded: 0, history: [] };
 
   if (command === 'begin') {
-    if (options['accept-partial-coverage']) round.partialAccepted = true;
+    if (options['accept-partial-coverage']) {
+      // Saved at once: the gate may stop below on a flag, and the user is not to be asked the same thing twice.
+      round.partialAccepted = true;
+      saveState(root, state);
+    }
     const cards = state.fixes.filter(fix => fix.round === n);
     const findingsByUid = new Map((round.findings || []).map(finding => [finding.uid, finding]));
     const blocking = [];
