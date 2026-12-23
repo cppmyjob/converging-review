@@ -186,6 +186,31 @@ test('the progress report is documented line by line, and SKILL.md has it shown'
   }
 });
 
+test('the version in SKILL.md is the newest entry of the changelog', () => {
+  const version = /^metadata:\n {2}version: "(\d+\.\d+\.\d+)"$/m.exec(read('SKILL.md'))?.[1];
+  assert.ok(version, 'SKILL.md names no version under metadata');
+  const newest = /^## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)$/m.exec(read('..', 'CHANGELOG.md'))?.[1];
+  assert.equal(newest, version, `the newest entry of CHANGELOG.md is ${newest}, SKILL.md says ${version}`);
+});
+
+test('the README and the changelog link only to files and headings that exist', () => {
+  // GitHub's heading anchors: lower case, punctuation dropped, spaces turned into hyphens. A "# line" in a code block is no heading.
+  const anchors = text => new Set([...text.replace(/^```[\s\S]*?^```$/gm, '').matchAll(/^#{1,6} (.+)$/gm)].map(([, title]) => `#${title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/ /g, '-')}`));
+  let checked = 0;
+  for (const name of ['README.md', 'CHANGELOG.md']) {
+    const text = read('..', name);
+    const targets = [...text.matchAll(/\]\(([^)\s]+)\)|<img src="([^"]+)"/g)].map(match => match[1] ?? match[2]);
+    for (const target of targets.filter(entry => !/^https?:/.test(entry))) {
+      const [file, anchor] = target.split('#');
+      const path = join(SKILL, '..', file || name);
+      assert.ok(existsSync(path), `${name} links to ${file}, which does not exist`);
+      if (anchor) assert.ok(anchors(readFileSync(path, 'utf-8').replace(/\r\n/g, '\n')).has(`#${anchor}`), `${name} links to #${anchor}, and there is no such heading`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 10, `only ${checked} links were found`);
+});
+
 test('every script explains itself with --help', () => {
   for (const name of readdirSync(join(SKILL, 'scripts')).filter(entry => entry.endsWith('.mjs'))) {
     const result = spawnSync(process.execPath, [join(SKILL, 'scripts', name), '--help'], { encoding: 'utf-8' });

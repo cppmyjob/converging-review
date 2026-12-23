@@ -4,6 +4,9 @@ description: Adversarial review of a plan before it is applied. Four parallel re
 when_to_use: Not for a plan under 50 lines with a single-step change, a plan the user has already approved, or a refactoring PR without a plan.
 argument-hint: "[plan file(s) | directory | inline-plan-text | empty for auto-detect] [until convergence]"
 allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/*) Read Write Glob Grep WebSearch WebFetch Agent AskUserQuestion
+license: MIT
+metadata:
+  version: "2.0.0"
 ---
 
 # Converging Review
