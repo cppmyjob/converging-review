@@ -12,7 +12,7 @@
 
 import { existsSync } from 'node:fs';
 import { ledgerMarkdown } from './lib/context.mjs';
-import { needsCard } from './lib/findings.mjs';
+import { isOpenQuestion, needsCard } from './lib/findings.mjs';
 import { computeMetrics, roundCounts } from './lib/metrics.mjs';
 import { progressMarkdown } from './lib/progress.mjs';
 import { convertLegacyRounds, lastRound, listPlans, loadState, newState, paths, requireState, resolveStateRoot, saveState } from './lib/store.mjs';
@@ -74,7 +74,7 @@ runCli(() => {
             round: round.n,
             uncardedFindings: (round.findings || []).filter(finding => needsCard(finding, thresholds) && !carded.has(finding.uid)).map(finding => finding.uid),
             cardsNotThroughGate: state.fixes.filter(fix => fix.round === round.n && fix.disposition !== 'needs-user' && fix.status !== 'settled').map(fix => fix.id),
-            openQuestions: state.fixes.filter(fix => fix.disposition === 'needs-user' && !fix.answered).map(fix => ({ card: fix.id, question: fix.question })),
+            openQuestions: state.fixes.filter(isOpenQuestion).map(fix => ({ card: fix.id, question: fix.question })),
           }
         : null,
       ledgerEntries: state.fixes.length,

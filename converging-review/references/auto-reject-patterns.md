@@ -1,6 +1,6 @@
 # Auto-reject Patterns
 
-Findings matching these patterns are rejected during the Cleanup step of the self-critique pipeline. Match exactly — do NOT invent new rejection reasons.
+Background for the orchestrator: the kinds of remark the reviewers drop, with examples. The reviewers do not read this file. They reject by the shorter list under "Auto-reject patterns" in their own definitions (`agents/cr-*.md`); where the two differ, that list holds.
 
 ## Scope creep
 

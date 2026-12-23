@@ -15,7 +15,8 @@ const GENERIC_LABELS = new Set([
   'plan', 'plans', 'tasks', 'design', 'proposal', 'spec', 'specs', 'readme', 'index', 'notes', 'draft', 'doc', 'docs',
 ]);
 const HISTORY_HEADING = /^(change\s*log|revision history|review history)\b/i;
-const VERSION_HEADING = /^v\d+\b/i;
+// Only a bare "v2" is a history entry. "v1 endpoint" is a section about version 1 of something: plan text.
+const VERSION_HEADING = /^v\d+$/i;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const TASK = /^\s*[-*+]\s+\[[ xX]\]\s+\**(\d+(?:\.\d+)*[a-z]?)\**(?=$|[\s:.)—–-])\s*[.:)]?\s*(.*)$/;
 const ID_END = '(?=$|[\\s:.)\\u2014\\u2013-])';
@@ -74,6 +75,12 @@ export function currentSources(state) {
   const missing = (state.sources || []).filter(file => !existsSync(file));
   if (missing.length > 0) throw new CliError(`plan source file(s) no longer exist: ${missing.join(', ')}`);
   return { files: state.sources, root: state.sourceRoot };
+}
+
+/** The plan as it is now, staged in memory: what the reviewers would read if a round began this minute. */
+export function currentText(state) {
+  const sources = currentSources(state);
+  return assemble(sources.files, sources.root).lines.join('\n');
 }
 
 function newestPlanFile(cwd) {
@@ -174,9 +181,10 @@ function nextFence(line, fence) {
   return fence;
 }
 
-/** Indices of the lines to keep once Changelog blocks and vN sections are removed. */
+/** Indices of the lines to keep once Changelog blocks and vN sections are removed, and the headings that went. */
 function stripHistory(source) {
   const keep = [];
+  const removed = [];
   let fence = null;
   let skipLevel = 0;
   for (let i = 0; i < source.length; i++) {
@@ -188,14 +196,17 @@ function stripHistory(source) {
       const level = heading[1].length;
       const title = cleanTitle(heading[2]);
       if (HISTORY_HEADING.test(title) || VERSION_HEADING.test(title)) {
-        if (skipLevel === 0 || level <= skipLevel) skipLevel = level;
+        if (skipLevel === 0 || level <= skipLevel) {
+          skipLevel = level;
+          removed.push(line.trim());
+        }
         continue;
       }
       if (skipLevel > 0 && level <= skipLevel) skipLevel = 0;
     }
     if (skipLevel === 0) keep.push(i);
   }
-  return keep;
+  return { keep, removed };
 }
 
 /** Short unique key per file, used as the prefix of locus ids: tasks, design, billing/spec. */
@@ -234,7 +245,7 @@ export function assemble(files, root) {
     const markdown = MARKDOWN_EXT.has(extname(abs).toLowerCase());
     const source = normalizeText(readFileSync(abs, 'utf-8')).split('\n');
     if (source.length > 0 && source[source.length - 1] === '') source.pop();
-    const keep = markdown ? stripHistory(source) : source.map((_, i) => i);
+    const { keep, removed } = markdown ? stripHistory(source) : { keep: source.map((_, i) => i), removed: [] };
     const start = lines.length;
     if (multi) {
       lines.push(`===== FILE: ${rel} =====`, '');
@@ -262,6 +273,7 @@ export function assemble(files, root) {
       end: lines.length,
       sourceLines: source.length,
       historyLinesRemoved: source.length - keep.length,
+      historyHeadings: removed,
     });
   });
   return { lines, origin, files: meta, multi };
@@ -376,5 +388,5 @@ export function resolveLocus(raw, index) {
 
 /** Whether the plan states its original problem (the Completeness agent and Test 1 need it). */
 export function hasContextSection(staged) {
-  return staged.lines.some(line => /^#{1,3}\s*Context\b/.test(line));
+  return staged.lines.some(line => /^#{1,3}\s*(?:\d+(?:\.\d+)*[.)]?\s+)?(?:context|контекст)(?![\p{L}\p{N}])/iu.test(line));
 }

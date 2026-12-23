@@ -6,7 +6,7 @@
 // Rounds run across and figures run down because the figures have long names and the rounds do
 // not: the grid stays narrow however many figures there are, and each line reads as a trend.
 
-import { isClarification, isMustFix, isShouldDefer, needsCard } from './findings.mjs';
+import { isClarification, isMustFix, isOpenQuestion, isShouldDefer, isUsersEdit, needsCard } from './findings.mjs';
 import { computeMetrics, roundCounts } from './metrics.mjs';
 
 const PENDING = '…'; // the round is still being worked on
@@ -36,11 +36,10 @@ const MAX_WIDTH = 100;
 const GUARDS = {
   'livelock-escape': 'blockers keep resurfacing and their number is not going down',
   'novelty-stall-escape': 'every recent round found a blocker in a place never flagged before',
-  'recurring-locus': 'the same place keeps getting a blocker',
+  'recurring-locus': 'the same place gets findings round after round',
   'refix-stall': 'fix phases mostly rewrite earlier fixes',
   'yield-stall': 'the number of findings has stopped going down',
   'max-rounds': 'the round limit is reached and findings remain',
-  'cap-overflow-clarification': 'blockers of one reviewer were cut off by the cap, so the clean look may hide work',
   'partial-coverage': 'a reviewer produced no usable output',
   'round-1-quiet': 'round 1 found nothing and no claim was checked against an artefact',
 };
@@ -97,19 +96,22 @@ function openItems(state, thresholds) {
   const items = [];
   const ids = cards => cards.map(card => card.id).join(', ');
 
-  const questions = state.fixes.filter(fix => fix.disposition === 'needs-user' && !fix.answered && !fix.userDecision);
+  const questions = state.fixes.filter(isOpenQuestion);
   if (questions.length > 0) items.push(`${plural(questions.length, 'question')} to you (${ids(questions)})`);
 
   const failed = state.fixes.filter(fix => fix.status === 'failed');
   if (failed.length > 0) items.push(`${fixes(failed.length)} failed the gate and ${failed.length === 1 ? 'is' : 'are'} not repaired yet (${ids(failed)})`);
 
-  const atRisk = state.fixes.filter(fix => fix.disposition === 'applied' && fix.userDecision);
+  const atRisk = state.fixes.filter(fix => fix.disposition === 'applied' && fix.userDecision && !isUsersEdit(fix));
   if (atRisk.length > 0) items.push(`${fixes(atRisk.length)} kept at risk by your decision (${ids(atRisk)})`);
 
   // Fixes the last round closed without a verifier's check; a later round has looked at them by then.
   const lastRound = state.rounds[state.rounds.length - 1];
-  const unverified = lastRound && !state.pending ? state.fixes.filter(fix => fix.unverified && fix.round === lastRound.n) : [];
+  const unchecked = lastRound && !state.pending ? state.fixes.filter(fix => fix.unverified && fix.round === lastRound.n) : [];
+  const unverified = unchecked.filter(fix => !isUsersEdit(fix));
   if (unverified.length > 0) items.push(`${fixes(unverified.length)} changed after the gate ran and not checked again (${ids(unverified)})`);
+  const own = unchecked.filter(isUsersEdit);
+  if (own.length > 0) items.push(`${plural(own.length, 'edit')} of yours nobody has checked yet (${ids(own)})`);
 
   // Findings a round left behind when the next one was started with --force.
   const left = [];
@@ -153,7 +155,7 @@ function advice(state, thresholds) {
   const last = state.rounds[state.rounds.length - 1];
   if (!last) return null;
   const counts = roundCounts(last, thresholds);
-  const openQuestions = state.fixes.filter(fix => fix.disposition === 'needs-user' && !fix.answered && !fix.userDecision).length;
+  const openQuestions = state.fixes.filter(isOpenQuestion).length;
   const decision = last.verdict ? last.verdict.decision : null;
   const ready = 'stop — the plan is ready: nothing is left to apply.';
 
@@ -170,6 +172,7 @@ function advice(state, thresholds) {
     }
     const todo = counts.actionable + counts.clarifications;
     if (todo === 0 && openQuestions > 0) return `answer the ${plural(openQuestions, 'open question')}; the review cannot finish while ${openQuestions === 1 ? 'it is' : 'they are'} open.`;
+    if (todo === 0) return `close round ${last.n} with the fix gate, then run round ${last.n + 1}: the plan was edited while the reviewers were reading it.`;
     if (last.finalRound) return `apply the ${plural(todo, 'finding')} of round ${last.n}, then stop — no blocker is left.`;
     if (counts.mustFix > thresholds.replanMustFixThreshold) {
       return `consider re-planning to a smaller scope — ${counts.mustFix} blockers in one round (more than ${thresholds.replanMustFixThreshold}).`;
@@ -181,6 +184,8 @@ function advice(state, thresholds) {
   const unverified = state.fixes.filter(fix => fix.unverified && fix.round === last.n).length;
   if (unverified > 0) return `continue — run round ${last.n + 1}: it checks the ${fixes(unverified)} the gate did not verify.`;
   const applied = last.fixSummary ? last.fixSummary.applied : 0;
+  const missing = last.partialAccepted ? [] : last.quarantined || [];
+  if (missing.length > 0 && (last.finalRound || applied === 0)) return `continue — run round ${last.n + 1}: ${missing.join(', ')} gave no usable output in round ${last.n}.`;
   if (decision === 'converged' || last.finalRound || applied === 0) return ready;
   return `continue — the fixes of round ${last.n} passed the gate; run round ${last.n + 1} to check the changed text.`;
 }

@@ -4,7 +4,7 @@
 // flagged again produces the same key again; that is what P-index, Jaccard and the recurrence
 // guard measure.
 
-import { findingKeys, isActionable, isClarification, isHigh, isMustFix, isShouldDefer } from './findings.mjs';
+import { findingKeys, isActionable, isClarification, isHigh, isMustFix, isOpenQuestion, isShouldDefer, needsCard } from './findings.mjs';
 
 function highKeys(round) {
   const keys = new Set();
@@ -74,17 +74,18 @@ export function computeMetrics(state, thresholds) {
     }
   }
 
-  // Recurrence: the same place carried a blocker in several different rounds.
-  const blockedRounds = new Map();
+  // Recurrence: the same place got findings in several different rounds. Not only blockers: the loop runs on every
+  // finding that gets applied, and the third patch in a row to one text has already been a rewrite (patchChainMax).
+  const flaggedRounds = new Map();
   rounds.forEach((r, i) => {
-    for (const finding of (r.findings || []).filter(isMustFix)) {
+    for (const finding of (r.findings || []).filter(entry => isActionable(entry, thresholds))) {
       for (const locus of finding.locus || []) {
-        if (!blockedRounds.has(locus)) blockedRounds.set(locus, new Set());
-        blockedRounds.get(locus).add(i + 1);
+        if (!flaggedRounds.has(locus)) flaggedRounds.set(locus, new Set());
+        flaggedRounds.get(locus).add(i + 1);
       }
     }
   });
-  const recurringLoci = [...blockedRounds.entries()]
+  const recurringLoci = [...flaggedRounds.entries()]
     .filter(([, set]) => set.size >= thresholds.recurrenceThreshold)
     .map(([locus, set]) => ({ locus, rounds: [...set].sort((p, q) => p - q) }));
   // Ask again only every second repeat, so one stubborn place does not interrupt every round.
@@ -103,36 +104,12 @@ export function computeMetrics(state, thresholds) {
 
   // Refix-stall: most of what recent fix phases rewrote was text written by earlier fix phases.
   const fixed = rounds.filter(r => r.fixSummary && r.fixSummary.replacedLines >= thresholds.refixStallMinLines);
+  // The latest of them must be the one just before this review round: a small fix phase since then means it stopped.
   let refixStall = false;
-  if (fixed.length >= thresholds.refixStallRounds) {
+  if (fixed.length >= thresholds.refixStallRounds && fixed[fixed.length - 1].n >= last.n - 1) {
     refixStall = fixed
       .slice(-thresholds.refixStallRounds)
       .every(r => r.fixSummary.refixLines / r.fixSummary.replacedLines >= thresholds.refixStallRatio);
-  }
-
-  // Cap-overflow spike: truncation hides enough blockers to fake a clean round.
-  const inBucketMustFix = (last.findings || []).filter(f => isMustFix(f) && !f.isCapOverflow).length;
-  const overflowByAgent = {};
-  for (const finding of last.findings || []) {
-    if (finding.isCapOverflow) overflowByAgent[finding.agent] = (overflowByAgent[finding.agent] || 0) + 1;
-  }
-  const capOverflowSpike =
-    inBucketMustFix === 0 && Object.values(overflowByAgent).some(count => count >= thresholds.capOverflowMustFixThreshold);
-
-  // Trans-round escalation: share of HIGH among MUST-FIX strictly increasing.
-  let transRoundEscalation = false;
-  if (round >= thresholds.transRoundEscalationMinRounds) {
-    const ratios = rounds.slice(-thresholds.transRoundEscalationMinRounds).map(r => {
-      const mustFix = (r.findings || []).filter(f => f.bucket === 'MUST-FIX');
-      return mustFix.length === 0 ? 0 : mustFix.filter(isHigh).length / mustFix.length;
-    });
-    transRoundEscalation = ratios.every((value, i) => i === 0 || value > ratios[i - 1]);
-  }
-
-  // Confidence-collapse: several quiet rounds in a row on a plan that has been changed.
-  let confidenceCollapse = false;
-  if (round >= thresholds.confidenceCollapseRounds && state.fixes.some(fix => fix.disposition === 'applied')) {
-    confidenceCollapse = counts.slice(-thresholds.confidenceCollapseRounds).every(c => c.mustFix === 0);
   }
 
   // Anti-overconfidence: many findings, most of them HIGH.
@@ -162,9 +139,6 @@ export function computeMetrics(state, thresholds) {
     recurrenceEscape,
     yieldStall,
     refixStall,
-    capOverflowSpike,
-    transRoundEscalation,
-    confidenceCollapse,
     antiOverconfidenceWarning,
     trajectoryLabel,
   };
@@ -174,11 +148,10 @@ const ESCAPE_OPTIONS = {
   'livelock-escape': ['scope-reduce-to-MVP', 'change-approach', 'continue-fixing-at-risk'],
   'novelty-stall-escape': ['scope-reduce-to-MVP', 'change-approach', 'stop-and-keep-backlog', 'continue-one-more-round-at-risk'],
   'recurring-locus': ['decide-this-place-myself', 'continue-fixing', 'stop-here'],
-  'refix-stall': ['stop-here-apply-nothing-more', 'continue-one-more-round', 'change-approach'],
+  'refix-stall': ['stop-here-apply-nothing-more', 'apply-this-round-then-stop', 'continue-one-more-round', 'change-approach'],
   'yield-stall': ['apply-this-round-then-stop', 'continue-one-more-round', 'stop-without-applying'],
   'max-rounds': ['apply-this-round-then-stop', 'continue-one-more-round', 'stop-without-applying'],
-  'cap-overflow-clarification': ['manual-sanity-check', 'scope-reduce-to-MVP', 'proceed-anyway'],
-  'partial-coverage': ['re-run-the-missing-reviewers', 'accept-partial-coverage'],
+  'partial-coverage': ['run-another-round', 'accept-partial-coverage'],
   'round-1-quiet': ['confirm-plan-is-trivial', 'request-deeper-artefact-pass'],
 };
 
@@ -192,7 +165,7 @@ export function computeVerdict(state, metrics, thresholds) {
   const last = state.rounds[state.rounds.length - 1];
   const { counts, round } = metrics;
   const quarantined = last.quarantined || [];
-  const openQuestions = state.fixes.filter(fix => fix.disposition === 'needs-user' && !fix.answered && !fix.userDecision).length;
+  const openQuestions = state.fixes.filter(isOpenQuestion).length;
 
   const ask = (decision, message, defaultOnSilence) => ({
     decision: 'ask',
@@ -210,19 +183,20 @@ export function computeVerdict(state, metrics, thresholds) {
     verdict = ask('novelty-stall-escape', `Novelty-stall: each of the last ${thresholds.noveltyStallWindow} rounds produced a blocker at a place never flagged before.`, 'halt');
   } else if (metrics.recurrenceEscape) {
     const places = metrics.recurringLoci.filter(entry => entry.rounds.includes(round)).map(entry => `${entry.locus} (rounds ${entry.rounds.join(', ')})`);
-    verdict = ask('recurring-locus', `The same place keeps getting a blocker: ${places.join('; ')}. Patching it again is unlikely to settle it; it needs a decision.`, 'halt');
-  } else if (metrics.refixStall) {
+    verdict = ask('recurring-locus', `The same place gets findings round after round: ${places.join('; ')}. Patching it again is unlikely to settle it; it needs a decision.`, 'halt');
+  } else if (metrics.refixStall && counts.actionable + counts.clarifications > 0) {
     verdict = ask('refix-stall', `Refix-stall: in the last ${thresholds.refixStallRounds} fix phases at least ${Math.round(thresholds.refixStallRatio * 100)}% of the rewritten lines were lines written by earlier fix phases.`, 'halt');
   } else if (metrics.yieldStall) {
     verdict = ask('yield-stall', `Yield-stall: the number of findings to apply has not gone down over the last ${thresholds.yieldStallWindow} rounds.`, 'apply-this-round-then-stop');
   } else if (round >= thresholds.maxRounds && (counts.actionable > 0 || counts.clarifications > 0)) {
     verdict = ask('max-rounds', `Round ${round} reached the limit of ${thresholds.maxRounds} rounds and there are still findings.`, 'apply-this-round-then-stop');
-  } else if (metrics.capOverflowSpike) {
-    verdict = ask('cap-overflow-clarification', `Cap-overflow of ${thresholds.capOverflowMustFixThreshold} or more for one reviewer while the visible MUST-FIX bucket is empty: the clean look may be hiding work.`, 'manual-sanity-check');
   } else if (counts.actionable === 0 && counts.clarifications === 0) {
     const av = (last.counters || {}).av || {};
     if (quarantined.length > 0) {
-      verdict = ask('partial-coverage', `No findings, but reviewer(s) ${quarantined.join(', ')} produced no usable output this round.`, 're-run-the-missing-reviewers');
+      // A reviewer lost twice in a row will not come back by itself: do not pay for round after round in the user's absence.
+      const before = state.rounds[state.rounds.length - 2];
+      const again = Boolean(before) && quarantined.some(agent => (before.quarantined || []).includes(agent));
+      verdict = ask('partial-coverage', `No findings, but reviewer(s) ${quarantined.join(', ')} produced no usable output this round${again ? ', nor in the round before' : ''}.`, again ? 'halt' : 'run-another-round');
     } else if (openQuestions > 0) {
       verdict = { decision: 'fix', message: `No new findings, but ${openQuestions} question(s) to the user are still open.`, requiresUserChoice: false };
     } else if (round === 1 && !(Number(av.claims_checked) > 0)) {
@@ -242,10 +216,11 @@ export function computeVerdict(state, metrics, thresholds) {
   }
 
   const notes = [];
-  if (metrics.confidenceCollapse) notes.push(`no blocker for ${thresholds.confidenceCollapseRounds} rounds in a row on a plan that was changed: a manual sanity check is cheap insurance`);
-  if (metrics.transRoundEscalation) notes.push('the share of HIGH among MUST-FIX has been rising: re-check the HIGH classifications');
   if (metrics.antiOverconfidenceWarning) notes.push('4 or more findings with at least 60% HIGH: re-test the HIGH ones');
   if (quarantined.length > 0 && verdict.reason !== 'partial-coverage') notes.push(`partial coverage: no usable output from ${quarantined.join(', ')}`);
+  const carded = new Set(state.fixes.flatMap(fix => fix.findings || []));
+  const undecided = state.rounds.slice(0, -1).filter(r => !r.legacy).flatMap(r => r.findings || []).filter(finding => needsCard(finding, thresholds) && !carded.has(finding.uid)).length;
+  if (undecided > 0) notes.push(`${undecided} finding(s) of earlier rounds never got a decision, and the reviewers of this round were not told about them: tell the user before you call the plan ready`);
   if (notes.length > 0) verdict.notes = notes;
   verdict.trajectoryLabel = metrics.trajectoryLabel;
   return verdict;

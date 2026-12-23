@@ -11,12 +11,15 @@
 //   rejected    { findings, disposition, reason, evidence }
 //   deferred    { findings, disposition, reason }
 //   needs-user  { findings, disposition, question, answered?, answer? }
+// An applied card may carry "answers" (the id of an answered needs-user card) instead of "findings":
+// the edit follows from the user's answer to a question of an earlier round.
 // "amends" and "reopens" take the id of an earlier applied card, or a list of ids.
 // Any card may carry "answer": what the user answered to a clarification the card covers.
 // Any card may carry "userDecision": the user's ruling after the gate escalated; it settles the card.
+// An applied card with "userDecision" needs no findings: that is how an edit the user made is recorded.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { isHigh, needsCard } from './lib/findings.mjs';
+import { isHigh, isOpenQuestion, needsCard } from './lib/findings.mjs';
 import { assemble, buildIndex, currentSources, loadSnapshot, resolveLocus } from './lib/plan.mjs';
 import { lastRound, paths, requireState, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, readStdin, runCli } from './lib/util.mjs';
@@ -73,7 +76,19 @@ function buildCard(input, context, errors, label) {
   const fail = message => errors.push(`${label}: ${message}`);
 
   const findings = strings(input.findings);
-  if (findings.length === 0) fail('"findings" must list at least one finding uid');
+  const answerIds = strings(input.answers);
+  if (answerIds.length > 1) fail(`"answers" takes one id (got ${answerIds.join(', ')}): write one card per answer`);
+  const answers = answerIds[0] || null;
+  const question = answers && state.fixes.find(fix => fix.id.toLowerCase() === answers.toLowerCase());
+  if (answers && !(question && question.disposition === 'needs-user' && question.answered)) {
+    fail(`"answers" must name a needs-user card whose answer is recorded (got "${answers}")`);
+  }
+  // An edit the user made themselves answers no finding: "userDecision" says whose it is. Such an edit, or one that
+  // followed from an answer, can be taken back: the text is restored and the card becomes "deferred" on the user's word.
+  const usersWord = ['applied', 'deferred'].includes(String(input.disposition || '').toLowerCase()) && filled(input.userDecision);
+  const applied = String(input.disposition || '').toLowerCase() === 'applied';
+  if (answers && !applied && !usersWord) fail('"answers" belongs on an applied card: it says why the plan was edited. If that edit was taken back, make the card "deferred" and add "userDecision"');
+  if (findings.length === 0 && !(answers && applied) && !usersWord) fail('"findings" must list at least one finding uid');
   const covered = [];
   for (const uid of findings) {
     const finding = findingsByUid.get(uid.toLowerCase());
@@ -110,14 +125,19 @@ function buildCard(input, context, errors, label) {
       const ids = [];
       for (const raw of strings(input[field])) {
         const target = state.fixes.find(fix => fix.id.toLowerCase() === raw.toLowerCase());
-        if (!target || target.disposition !== 'applied' || target.round >= round.n) {
-          fail(`"${field}" must name an applied card of an earlier round (got "${raw}")`);
+        const fits = target && target.round < round.n && (field === 'reopens' ? !isOpenQuestion(target) : target.disposition === 'applied');
+        if (!fits) {
+          fail(`"${field}" must name ${field === 'reopens' ? 'a settled' : 'an applied'} card of an earlier round (got "${raw}")`);
         } else if (!ids.includes(target.id)) ids.push(target.id);
       }
       if (ids.length > 0) card[field] = ids;
     }
-    if (card.reopens && !covered.some(finding => isHigh(finding) && finding.evidence.length > 0)) {
-      fail(`"reopens" overturns ${card.reopens.join(', ')}; that takes a HIGH finding with evidence, and this card covers none`);
+    const unchecked = id => state.fixes.some(fix => fix.id === id && fix.unverified && fix.round === round.n - 1);
+    const userSaid = filled(input.answer) || filled(input.userDecision) || Boolean(question);
+    const usersAnswers = (card.reopens || []).filter(id => state.fixes.some(fix => fix.id === id && fix.disposition === 'needs-user'));
+    if (usersAnswers.length > 0 && !userSaid) fail(`${usersAnswers.join(', ')} is what the user decided, and only the user can overturn it: ask, and put what they say in "answer"`);
+    if (card.reopens && !userSaid && !card.reopens.every(unchecked) && !covered.some(finding => isHigh(finding) && finding.evidence.length > 0)) {
+      fail(`"reopens" overturns ${card.reopens.join(', ')}; that takes a HIGH finding with evidence, or the user's own word ("answer"), and this card has neither`);
     }
   } else if (disposition === 'rejected') {
     if (!filled(input.reason)) fail('a rejected card needs "reason": what makes the finding wrong');
@@ -134,6 +154,10 @@ function buildCard(input, context, errors, label) {
   // The user's answer a card rests on (a clarification answered before the fix was written).
   // The verifier cannot check it against anything, so it is recorded as given, not as evidence.
   if (disposition !== 'needs-user' && filled(input.answer)) card.answer = input.answer.trim();
+  if (question) {
+    card.answers = question.id;
+    card.answer = card.answer || question.answer;
+  }
   // The user's own ruling on a card (after the gate escalated) settles it without the verifier.
   if (filled(input.userDecision)) card.userDecision = input.userDecision.trim();
   return card;
@@ -222,6 +246,22 @@ runCli(async () => {
     if (!patch || !patch.id) throw new CliError('an update needs "id" (for example "F-3")');
     const existing = state.fixes.find(fix => fix.id.toLowerCase() === String(patch.id).toLowerCase());
     if (!existing) throw new CliError(`unknown card "${patch.id}"`);
+    if (existing.round !== round.n && isOpenQuestion(existing)) {
+      // Only the answer is new. An edit that follows from it belongs to the round in which it is made.
+      const { id, answered, answer, userDecision, ...rest } = patch;
+      if (Object.keys(rest).length > 0 || !((answered === true && filled(answer)) || filled(userDecision))) {
+        throw new CliError(
+          `${existing.id} is an open question of round ${existing.round}: record what the user said ("answered": true, "answer": "..."). ` +
+            `If the plan has to change because of it, add a card of this round with "answers": "${existing.id}"`
+        );
+      }
+      if (answered === true && filled(answer)) Object.assign(existing, { answered: true, answer: answer.trim() });
+      if (filled(userDecision)) existing.userDecision = userDecision.trim();
+      Object.assign(existing, { status: statusOf(existing), updatedAt: new Date().toISOString() });
+      round.closed = false;
+      saveState(root, state);
+      return { ok: true, planId, round: round.n, updated: { id: existing.id, disposition: existing.disposition, status: existing.status }, uncarded: uncarded(state, round, thresholds) };
+    }
     if (existing.round !== round.n) {
       throw new CliError(`${existing.id} belongs to round ${existing.round} and is settled history; to overturn it, add a new card with "reopens": "${existing.id}"`);
     }

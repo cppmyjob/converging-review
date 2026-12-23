@@ -478,6 +478,11 @@ test('one patch may adjust text of several earlier fixes: each of them has to be
   assert.equal(run('fix.mjs', ['update', 'two-amends'], JSON.stringify({ id: 'F-3', amends: ['F-1', 'F-9'] })).code, 2);
   assert.equal(run('fix.mjs', ['update', 'two-amends'], JSON.stringify({ id: 'F-3', amends: ['F-1', 'F-2'] })).code, 0);
   gate = run('gate.mjs', ['begin', 'two-amends']).json;
+  // The verifier is asked whether the earlier decisions still hold, so it is shown what they are.
+  const amended = readFileSync(join(stateDir, 'two-amends', 'gate.r2.1.md'), 'utf-8');
+  for (const fix of JSON.parse(readFileSync(join(stateDir, 'two-amends', 'state.json'), 'utf-8')).fixes.filter(entry => entry.round === 1)) {
+    assert.ok(amended.includes(`  - ${fix.id} (round 1, applied) decided: ${fix.decision}`), `the decision of ${fix.id} is missing`);
+  }
   assert.equal(gate.next, 'dispatch');
   assert.match(readFileSync(join(begin.stateDir, 'gate.r2.1.md'), 'utf-8'), /- Amends earlier fixes F-1, F-2: each of the earlier decisions must still hold after this change\./);
 });
@@ -571,6 +576,326 @@ test('the verifier sees the user\'s answer; with a second run it sees the repair
   write(again.verifier.saveOutputTo, gateOutput(1, 2, [{ card: 'F-2', verdict: 'PASS', reason: 'The pause is defined and tested.' }]));
   assert.equal(runWithSecondVerifierRun('gate.mjs', ['record', 'answered']).json.next, 'next-round');
   assert.match(runWithSecondVerifierRun('state.mjs', ['ledger', 'answered']).stdout, /\[F-1 · round 1 · applied\] `1\.1` — Task 1\.1 says three attempts\..* — user's answer: Three\./);
+});
+
+test('a question left open in an earlier round holds the review until it is answered', () => {
+  const dir = join(work, 'open-question');
+  write(join(dir, 'plan.md'), '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nThe client retries three times.\n');
+  const json = result => { assert.equal(result.code, 0, result.stdout + result.stderr); return result.json; };
+  const reviewRound = findings => { saveOutputs(json(run('begin.mjs', [join(dir, 'plan.md'), '--id', 'open-question'])), findings); return json(run('record.mjs', ['open-question'])); };
+
+  reviewRound({ pm: [{ id: 'PM-C1', locus: ['step-1'], test: 'Evidence', confidence: 'MED', bucket: 'REQUIRES CLARIFICATION', question: 'Fixed or growing delay?', options: ['Fixed', 'Growing'], recommended: null, default: 'Fixed' }] });
+  json(run('fix.mjs', ['add', 'open-question'], JSON.stringify([{ findings: ['r1.PM-C1'], disposition: 'needs-user', question: 'Fixed or growing delay?' }])));
+  assert.equal(json(run('gate.mjs', ['begin', 'open-question'])).next, 'ask-user');
+
+  // The user stays silent; round 2 finds nothing. The review must not converge.
+  assert.equal(reviewRound({}).verdict.decision, 'fix');
+  const held = json(run('gate.mjs', ['begin', 'open-question']));
+  assert.equal(held.next, 'ask-user');
+  assert.equal(held.fixSummary.openQuestions, 1);
+
+  // Only the answer may be recorded on a card of an earlier round, and an edit needs that answer first.
+  assert.equal(run('fix.mjs', ['update', 'open-question'], JSON.stringify({ id: 'F-1', disposition: 'applied' })).code, 2);
+  const edit1 = { answers: 'F-1', disposition: 'applied', loci: ['step-1'], decision: 'Step 1 says the delay grows.', evidence: ['plan: step-1'] };
+  assert.equal(run('fix.mjs', ['add', 'open-question'], JSON.stringify([edit1])).code, 2);
+  json(run('fix.mjs', ['update', 'open-question'], JSON.stringify({ id: 'F-1', answered: true, answer: 'Growing.' })));
+
+  // The edit that follows from the answer goes through the gate like any other.
+  write(join(dir, 'plan.md'), readFileSync(join(dir, 'plan.md'), 'utf-8').replace('three times.', 'three times with a growing delay.'));
+  json(run('fix.mjs', ['add', 'open-question'], JSON.stringify([edit1])));
+  const gate = json(run('gate.mjs', ['begin', 'open-question']));
+  assert.equal(gate.next, 'dispatch');
+  const context = readFileSync(join(stateDir, 'open-question', 'gate.r2.1.md'), 'utf-8');
+  assert.match(context, /### F-2 — applied — follows from the user's answer to F-1\n- Question F-1 \(round 1\): Fixed or growing delay\?\n- User's answer the card rests on: Growing\./);
+  write(gate.verifier.saveOutputTo, gateOutput(2, 1, [{ card: 'F-2', verdict: 'PASS', reason: 'Follows the answer.' }]));
+  assert.equal(json(run('gate.mjs', ['record', 'open-question'])).next, 'next-round');
+
+  reviewRound({});
+  assert.equal(json(run('state.mjs', ['show', 'open-question'])).lastRound.openQuestions.length, 0);
+});
+
+test('a round without one of the reviewers does not end the review', () => {
+  const dir = join(work, 'missing-reviewer');
+  write(join(dir, 'plan.md'), '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nThe client retries three times.\n');
+  const begin = run('begin.mjs', [join(dir, 'plan.md'), '--id', 'missing-reviewer']).json;
+  saveOutputs(begin, { lc: [{ id: 'LC-1', locus: ['step-1'], section: 'Step 1', test: 'Internal-contradiction', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'c', quote: 'q', evidence: [], fix: 'f', reopens: null }] });
+  rmSync(begin.reviewers.av.saveOutputTo);
+  assert.equal(run('record.mjs', ['missing-reviewer', '--quarantine', 'av']).json.verdict.decision, 'fix');
+  run('fix.mjs', ['add', 'missing-reviewer'], JSON.stringify([{ findings: ['r1.LC-1'], disposition: 'rejected', reason: 'No.', evidence: ['plan: step-1'] }]));
+  const gate = run('gate.mjs', ['begin', 'missing-reviewer']).json;
+  write(gate.verifier.saveOutputTo, gateOutput(1, 1, [{ card: 'F-1', verdict: 'PASS', reason: 'ok' }]));
+  const closed = run('gate.mjs', ['record', 'missing-reviewer']).json;
+  assert.equal(closed.next, 'next-round');
+  assert.match(closed.message, /av gave no usable output/);
+  assert.match(closed.progress, /- \*\*Advice:\*\* continue — run round 2: av gave no usable output in round 1\./);
+});
+
+test('the user can overturn an earlier decision, and the ledger says which one holds', () => {
+  const dir = join(work, 'overturned');
+  const plan = join(dir, 'plan.md');
+  write(plan, '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nThe timeout is short.\n');
+  const say = (from, to) => write(plan, readFileSync(plan, 'utf-8').replace(from, to));
+  const finding = id => ({ id, locus: ['step-1'], section: 'Step 1', test: 'Internal-contradiction', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'The timeout has no number.', quote: 'q', evidence: [], fix: 'f', reopens: null });
+  const pass = (round, card) => { const gate = run('gate.mjs', ['begin', 'overturned']).json; assert.equal(gate.next, 'dispatch', JSON.stringify(gate.blocking)); write(gate.verifier.saveOutputTo, gateOutput(round, 1, [{ card, verdict: 'PASS', reason: 'ok' }])); return run('gate.mjs', ['record', 'overturned']).json; };
+
+  saveOutputs(run('begin.mjs', [plan, '--id', 'overturned']).json, { lc: [finding('LC-1')] });
+  run('record.mjs', ['overturned']);
+  say('short', '120 seconds');
+  run('fix.mjs', ['add', 'overturned'], JSON.stringify([{ findings: ['r1.LC-1'], disposition: 'applied', loci: ['step-1'], decision: 'The timeout is 120 seconds.', evidence: ['plan: step-1'] }]));
+  assert.equal(pass(1, 'F-1').next, 'next-round');
+
+  saveOutputs(run('begin.mjs', ['--id', 'overturned']).json, { lc: [finding('LC-1')] });
+  run('record.mjs', ['overturned']);
+  say('120 seconds', '30 seconds');
+  const card = { findings: ['r2.LC-1'], disposition: 'applied', loci: ['step-1'], decision: 'The timeout is 30 seconds.', evidence: ['plan: step-1'], reopens: 'F-1' };
+  assert.match(run('fix.mjs', ['add', 'overturned'], JSON.stringify([card])).json.errors[0], /HIGH finding with evidence, or the user's own word/);
+  assert.equal(run('fix.mjs', ['add', 'overturned'], JSON.stringify([{ ...card, answer: 'Make it 30.' }])).code, 0);
+  assert.equal(pass(2, 'F-2').next, 'next-round');
+
+  const context = readFileSync(run('begin.mjs', ['--id', 'overturned']).json.planFile.replace('plan.r3.md', 'ctx.r3.lc.md'), 'utf-8');
+  assert.match(context, /\[F-1 · round 1 · applied · OVERTURNED by F-2\]/);
+  assert.match(context, /\[F-2 · round 2 · applied\]/);
+});
+
+test('an edit the user made while the round was open is recorded, not undone', () => {
+  const dir = join(work, 'user-edit');
+  const plan = join(dir, 'plan.md');
+  write(plan, '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nRetry.\n\n## Step 2\nTell the user.\n');
+  saveOutputs(run('begin.mjs', [plan, '--id', 'user-edit']).json, {});
+  run('record.mjs', ['user-edit']);
+  write(plan, readFileSync(plan, 'utf-8').replace('Tell the user.', 'Tell the user in plain words.'));
+  assert.match(run('gate.mjs', ['begin', 'user-edit']).json.blocking.join(' '), /no applied card accounts for, at: step-2/);
+  const card = { disposition: 'applied', loci: ['step-2'], decision: 'Step 2 asks for plain words.', evidence: ['edit made by the user'] };
+  assert.equal(run('fix.mjs', ['add', 'user-edit'], JSON.stringify([card])).code, 2);
+  assert.equal(run('fix.mjs', ['add', 'user-edit'], JSON.stringify([{ ...card, userDecision: "the user's own edit" }])).code, 0);
+  assert.equal(run('gate.mjs', ['begin', 'user-edit']).json.next, 'next-round');
+});
+
+test('a side defect the verifier named is passed on, and old answers are not reused', () => {
+  const dir = join(work, 'side-defect');
+  const plan = join(dir, 'plan.md');
+  write(plan, '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nRetry.\n\n## Step 2\nTell the user.\n');
+  const say = (from, to) => write(plan, readFileSync(plan, 'utf-8').replace(from, to));
+  const finding = { id: 'LC-1', locus: ['step-1'], section: 'Step 1', test: 'Internal-contradiction', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'c', quote: 'q', evidence: [], fix: 'f', reopens: null };
+  saveOutputs(run('begin.mjs', [plan, '--id', 'side-defect']).json, { lc: [finding] });
+  // The round is begun again on the same text: a saved answer still holds.
+  let begin = run('begin.mjs', [plan, '--id', 'side-defect']).json;
+  assert.ok(existsSync(begin.reviewers.lc.saveOutputTo));
+  assert.match(begin.warnings.join(' '), /the saved output of av, lc, cm, pm still holds/);
+  // On another text it does not: the answers of the first attempt are set aside, not deleted.
+  say('Retry.', 'Retry it.');
+  begin = run('begin.mjs', [plan, '--id', 'side-defect']).json;
+  assert.ok(!existsSync(begin.reviewers.lc.saveOutputTo) && existsSync(`${begin.reviewers.lc.saveOutputTo}.stale`));
+  assert.match(begin.warnings.join(' '), /answers another text of the plan and was set aside/);
+  say('Retry it.', 'Retry.');
+  begin = run('begin.mjs', [plan, '--id', 'side-defect']).json;
+  saveOutputs(begin, { lc: [finding] });
+  run('record.mjs', ['side-defect']);
+  say('Retry.', 'Retry three times.');
+  run('fix.mjs', ['add', 'side-defect'], JSON.stringify([{ findings: ['r1.LC-1'], disposition: 'applied', loci: ['step-1'], decision: 'Three times.', evidence: ['plan: step-1'] }]));
+  const gate = run('gate.mjs', ['begin', 'side-defect']).json;
+  write(gate.verifier.saveOutputTo, gateOutput(1, 1, [{ card: 'F-1', verdict: 'PASS', reason: 'ok' }], [{ locus: 'step-2', issue: 'Step 2 does not say after which attempt.' }]));
+  assert.equal(run('gate.mjs', ['record', 'side-defect']).json.next, 'repair');
+  say('Tell the user.', 'Tell the user after the third attempt.');
+  run('fix.mjs', ['update', 'side-defect'], JSON.stringify({ id: 'F-1', loci: ['step-1', 'step-2'] }));
+  assert.equal(run('gate.mjs', ['begin', 'side-defect']).json.next, 'next-round');
+  const context = readFileSync(run('begin.mjs', ['--id', 'side-defect']).json.planFile.replace('plan.r2.md', 'ctx.r2.av.md'), 'utf-8');
+  assert.match(context, /side defect at step-2: Step 2 does not say after which attempt\./);
+});
+
+test('the third patch in a row to the same text must not make it longer', () => {
+  const dir = join(work, 'patch-chain');
+  const plan = join(dir, 'plan.md');
+  write(plan, '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nSupport repeats the upload.\n');
+  const say = (from, to) => { const text = readFileSync(plan, 'utf-8'); assert.ok(text.includes(from), from); write(plan, text.replace(from, to)); };
+  const patch = (round, from, to, extra = {}) => {
+    saveOutputs(run('begin.mjs', round === 1 ? [plan, '--id', 'patch-chain'] : ['--id', 'patch-chain']).json, { lc: [{ id: 'LC-1', locus: ['step-1'], section: 'Step 1', test: 'Internal-contradiction', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'c', quote: 'q', evidence: [], fix: 'f', reopens: null }] });
+    const recorded = run('record.mjs', ['patch-chain']).json;
+    say(from, to);
+    const added = run('fix.mjs', ['add', 'patch-chain'], JSON.stringify([{ findings: [`r${round}.LC-1`], disposition: 'applied', loci: ['step-1'], decision: 'd', evidence: ['e'], ...extra }]));
+    assert.equal(added.code, 0, added.stdout);
+    return recorded;
+  };
+  const close = round => { const gate = run('gate.mjs', ['begin', 'patch-chain']).json; assert.equal(gate.next, 'dispatch', JSON.stringify(gate.blocking)); write(gate.verifier.saveOutputTo, gateOutput(round, 1, [{ card: `F-${round}`, verdict: 'PASS', reason: 'ok' }])); run('gate.mjs', ['record', 'patch-chain']); };
+
+  patch(1, 'Support repeats the upload.', 'Support repeats the upload when the setting is off.');
+  close(1);
+  const second = patch(2, 'when the setting is off.', 'when the setting has been off for a minute.', { amends: 'F-1' });
+  assert.equal(second.fixPlan.groups[0].chain, undefined);
+  close(2);
+  const third = patch(3, 'when the setting has been off for a minute.', 'when the setting has been off for a minute, with the same options, and stays off until the end.', { amends: 'F-2' });
+  assert.deepEqual(third.fixPlan.groups[0].chain, ['F-1', 'F-2']);
+  const refused = run('gate.mjs', ['begin', 'patch-chain']).json;
+  assert.equal(refused.next, 'resolve-blocking');
+  assert.match(refused.blocking.join(' '), /F-3 is patch number 3 in a row to the same text \(F-1 → F-2 → F-3\) and makes it longer: 23 words instead of 13/);
+  say('when the setting has been off for a minute, with the same options, and stays off until the end.', 'as before, with the setting off throughout.');
+  close(3);
+  assert.match(readFileSync(join(stateDir, 'patch-chain', 'gate.r3.1.md'), 'utf-8'), /patch number 3 in a row to the same text \(F-1 → F-2 → F-3\)/);
+});
+
+test('an answer that changes nothing lets the review converge', () => {
+  const dir = join(work, 'late-answer');
+  write(join(dir, 'plan.md'), '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nThe client retries three times.\n');
+  const reviewRound = findings => { saveOutputs(run('begin.mjs', [join(dir, 'plan.md'), '--id', 'late-answer']).json, findings); return run('record.mjs', ['late-answer']).json; };
+  reviewRound({ pm: [{ id: 'PM-C1', locus: ['step-1'], test: 'Evidence', confidence: 'MED', bucket: 'REQUIRES CLARIFICATION', question: 'Fixed or growing delay?', options: ['Fixed', 'Growing'], recommended: null, default: 'Fixed' }] });
+  run('fix.mjs', ['add', 'late-answer'], JSON.stringify([{ findings: ['r1.PM-C1'], disposition: 'needs-user', question: 'Fixed or growing delay?' }]));
+  assert.equal(run('gate.mjs', ['begin', 'late-answer']).json.next, 'ask-user');
+  reviewRound({});
+  assert.equal(run('gate.mjs', ['begin', 'late-answer']).json.next, 'ask-user');
+  assert.equal(run('fix.mjs', ['update', 'late-answer'], JSON.stringify({ id: 'F-1', answered: true, answer: 'Fixed, as written.' })).code, 0);
+  assert.equal(run('gate.mjs', ['begin', 'late-answer']).json.next, 'converged');
+});
+
+/** A small plan of its own, for the cases below: `say` edits it, `review` runs one review round. */
+function casePlan(id) {
+  const plan = join(work, id, 'plan.md');
+  write(plan, '# Plan\n\n## Context\nA failed upload leaves the form locked.\n\n## Step 1\nThe client retries three times.\n\n## Step 2\nThe form unlocks after the last retry.\n');
+  const finding = (uid, locus, extra = {}) => ({ id: uid, locus: [locus], section: 's', test: 'Internal-contradiction', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'c', quote: 'q', evidence: [], fix: 'f', reopens: null, ...extra });
+  const question = (uid, locus) => finding(uid, locus, { bucket: 'REQUIRES CLARIFICATION', question: 'Fixed or growing delay?', options: ['Fixed', 'Growing'], recommended: null, default: 'Fixed' });
+  const api = {
+    plan, finding, question,
+    say: (from, to) => { const text = readFileSync(plan, 'utf-8'); assert.ok(text.includes(from), from); write(plan, text.replace(from, to)); },
+    begin: (...args) => run('begin.mjs', [plan, '--id', id, ...args]),
+    review: (findings, { missing = [], during = () => {}, args = [] } = {}) => {
+      const begin = api.begin(...args).json;
+      saveOutputs(begin, findings);
+      for (const agent of missing) rmSync(begin.reviewers[agent].saveOutputTo);
+      during();
+      return run('record.mjs', [id, ...(missing.length ? ['--quarantine', missing.join(',')] : [])]).json;
+    },
+    add: cards => run('fix.mjs', ['add', id], JSON.stringify(cards)),
+    update: card => run('fix.mjs', ['update', id], JSON.stringify(card)),
+    gate: (...args) => run('gate.mjs', ['begin', id, ...args]).json,
+    verdict: (gate, cards, collateral = []) => { write(gate.verifier.saveOutputTo, gateOutput(gate.round, gate.iteration, Object.entries(cards).map(([card, reason]) => ({ card, verdict: reason === true ? 'PASS' : 'FAIL', reason: String(reason) })), collateral)); return run('gate.mjs', ['record', id]).json; },
+    context: (round, agent = 'av') => readFileSync(join(stateDir, id, `ctx.r${round}.${agent}.md`), 'utf-8'),
+  };
+  return api;
+}
+const fixOf = (uid, locus, extra = {}) => ({ findings: [uid], disposition: 'applied', loci: [locus], decision: 'd', evidence: ['plan: step-1'], ...extra });
+const usersEdit = locus => ({ disposition: 'applied', loci: [locus], decision: 'As the user wrote it.', evidence: ['edit made by the user'], userDecision: "the user's own edit" });
+
+test('the user may accept a round without a reviewer, and a reviewer lost twice does not keep the loop running', () => {
+  const c = casePlan('partial');
+  const first = c.review({}, { missing: ['pm'] });
+  assert.deepEqual([first.verdict.reason, first.verdict.defaultOnSilence], ['partial-coverage', 'run-another-round']);
+  const second = c.review({}, { missing: ['pm'] });
+  assert.deepEqual([second.verdict.reason, second.verdict.defaultOnSilence], ['partial-coverage', 'halt']);
+  assert.match(c.gate().message, /--accept-partial-coverage/);
+  const accepted = c.gate('--accept-partial-coverage');
+  assert.equal(accepted.next, 'converged');
+  assert.match(accepted.progress, /- \*\*Open:\*\* round 2 ran without reviewer\(s\): pm\n- \*\*Advice:\*\* stop — the plan is ready/);
+});
+
+test('an edit that was taken back can be closed: one that followed from an answer, and one of the user', () => {
+  const c = casePlan('taken-back');
+  c.review({ pm: [c.question('PM-C1', 'step-1')] });
+  c.add([{ findings: ['r1.PM-C1'], disposition: 'needs-user', question: 'Fixed or growing delay?' }]);
+  assert.match(c.gate().message, /If the user does not answer, stop and say which question the review waits for/);
+  c.review({});
+  c.update({ id: 'F-1', answered: true, answer: 'Growing.' });
+  c.say('three times.', 'three times with a growing delay.');
+  assert.equal(c.add([{ ...fixOf('x', 'step-1'), findings: undefined, answers: 'F-1' }]).code, 0);
+  assert.equal(c.verdict(c.gate(), { 'F-2': 'RetryPolicy has no growing delay.' }).next, 'repair');
+  assert.equal(c.gate().next, 'escalate');
+  c.say('three times with a growing delay.', 'three times.');
+  assert.equal(c.update({ id: 'F-2', disposition: 'deferred', reason: 'The class cannot do it.' }).code, 2);
+  assert.equal(c.update({ id: 'F-2', disposition: 'deferred', reason: 'The class cannot do it.', userDecision: 'Restore the text.' }).code, 0);
+  assert.equal(c.gate().next, 'converged');
+
+  const own = casePlan('own-taken-back');
+  own.review({ lc: [own.finding('LC-1', 'step-2')] });
+  own.say('three times.', 'ten times.');
+  own.add([{ findings: ['r1.LC-1'], disposition: 'rejected', reason: 'No.', evidence: ['plan: step-1'] }, usersEdit('step-1')]);
+  own.say('ten times.', 'three times.');
+  assert.match(own.gate().blocking.join(' '), /F-2 is marked applied but nothing changed/);
+  assert.equal(own.update({ id: 'F-2', disposition: 'deferred', reason: 'The user took it back.', userDecision: 'Leave it as it was.' }).code, 0);
+  assert.equal(own.gate().next, 'dispatch');
+});
+
+test('text written while the reviewers or the verifier were reading does not count as reviewed', () => {
+  const c = casePlan('late-edit');
+  const late = c.review({}, { during: () => c.say('three times.', 'ten times.') });
+  assert.equal(late.verdict.decision, 'fix');
+  assert.match(late.verdict.message, /edited while the reviewers were reading it/);
+  assert.match(late.progress, /- \*\*Advice:\*\* close round 1 with the fix gate, then run round 2/);
+  assert.match(c.gate().blocking.join(' '), /An edit the user made stays/);
+  c.add([usersEdit('step-1')]);
+  assert.equal(c.gate().next, 'next-round');
+
+  const v = casePlan('late-edit-gate');
+  v.review({ lc: [v.finding('LC-1', 'step-2')] });
+  v.add([{ findings: ['r1.LC-1'], disposition: 'rejected', reason: 'No.', evidence: ['plan: step-1'] }]);
+  const gate = v.gate();
+  v.say('three times.', 'ten times.');
+  const recorded = v.verdict(gate, { 'F-1': true });
+  assert.equal(recorded.next, 'resolve-blocking');
+  assert.match(recorded.message, /edited while the verifier was at work/);
+  v.add([usersEdit('step-1')]);
+  assert.equal(v.gate().next, 'next-round');
+});
+
+test("the user's own edit is not a settled decision: the next round checks it first and may contest it", () => {
+  const c = casePlan('own-edit');
+  c.review({ lc: [c.finding('LC-1', 'step-2')] });
+  c.say('three times.', 'ten times.');
+  c.say('after the last retry', 'after the tenth retry');
+  c.add([fixOf('r1.LC-1', 'step-2'), usersEdit('step-1')]);
+  const closed = c.verdict(c.gate(), { 'F-1': true });
+  assert.equal(closed.next, 'next-round');
+  assert.match(closed.message, /F-2: the user's own edit, which the fix verifier does not check/);
+  assert.match(closed.progress, /- \*\*Open:\*\* 1 edit of yours nobody has checked yet \(F-2\)\n/);
+  const contested = c.review({ av: [c.finding('AV-1', 'step-1', { reopens: 'F-2', evidence: ['src/RetryPolicy.cs:7 — MaxAttempts = 3'] })] });
+  assert.match(c.context(2), /## Check these first[\s\S]*- F-2 \(applied, `step-1`\) — an edit the user made themselves\n/);
+  assert.equal(contested.counts.shouldDefer, 1);
+  assert.equal(contested.verdict.decision, 'fix');
+  c.add([{ findings: ['r2.AV-1'], disposition: 'rejected', reason: 'No.', evidence: ['e'] }]);
+  assert.ok(!c.verdict(c.gate(), { 'F-3': true }).progress.includes('**Open:**'), 'the edit is not reported as kept at risk');
+});
+
+test('--force hands a failed fix to the next round as unchecked, and names what was left behind', () => {
+  const c = casePlan('forced');
+  c.review({ lc: [c.finding('LC-1', 'step-2')] });
+  c.say('after the last retry', 'in RetryPolicy.onExhausted');
+  c.add([fixOf('r1.LC-1', 'step-2')]);
+  c.verdict(c.gate(), { 'F-1': 'RetryPolicy has no onExhausted.' });
+  assert.equal(c.begin().code, 2);
+  const contested = c.review({ av: [c.finding('AV-1', 'step-2', { reopens: 'F-1' })], lc: [c.finding('LC-1', 'step-1')] }, { args: ['--force'] });
+  assert.match(c.context(2), /- F-1 \(applied, `step-2`\) — the verifier's objection before the repair: RetryPolicy has no onExhausted\./);
+  assert.equal(contested.counts.shouldDefer, 2);
+  // Both findings are dropped by starting the next round; when that round finds nothing, the verdict says so.
+  assert.match(c.begin('--force').json.warnings.join(' '), /2 finding\(s\) of round 2 have no ledger card/);
+  assert.match(c.review({}, { args: ['--force'] }).verdict.notes.join(' '), /2 finding\(s\) of earlier rounds never got a decision/);
+});
+
+test('a deferred finding can be overturned with evidence, an answer of the user only by the user', () => {
+  const c = casePlan('overturn-all');
+  c.review({ pm: [c.question('PM-C1', 'step-1')], lc: [c.finding('LC-1', 'step-2')] });
+  c.add([{ findings: ['r1.PM-C1'], disposition: 'needs-user', question: 'Fixed or growing delay?', answered: true, answer: 'Fixed.' }, { findings: ['r1.LC-1'], disposition: 'deferred', reason: 'Outside the plan.' }]);
+  assert.equal(c.verdict(c.gate(), { 'F-2': true }).next, 'converged');
+  const high = { confidence: 'HIGH', bucket: 'MUST-FIX', evidence: ['src/a.cs:1 — x'] };
+  c.review({ av: [c.finding('AV-1', 'step-1', { ...high, reopens: 'F-1' }), c.finding('AV-2', 'step-2', { ...high, reopens: 'F-2' })] });
+  c.say('three times.', 'three times with a growing delay.');
+  c.say('after the last retry', 'after the third retry');
+  assert.match(c.add([fixOf('r2.AV-1', 'step-1', { reopens: 'F-1' })]).json.errors[0], /only the user can overturn it/);
+  assert.equal(c.add([fixOf('r2.AV-1', 'step-1', { reopens: 'F-1', answer: 'Growing.' }), fixOf('r2.AV-2', 'step-2', { reopens: 'F-2' })]).code, 0);
+  assert.equal(c.add([{ ...fixOf('x', 'step-1'), findings: undefined, answers: ['F-1', 'F-2'] }]).code, 2);
+  const gate = c.gate();
+  assert.match(readFileSync(join(stateDir, 'overturn-all', 'gate.r2.1.md'), 'utf-8'), /- F-1 \(round 1, needs-user\) decided: the user answered "Fixed\."/);
+  c.verdict(gate, { 'F-3': true, 'F-4': true });
+  c.begin();
+  assert.match(c.context(3), /\[F-1 · round 1 · needs-user · OVERTURNED by F-3\][\s\S]*\[F-2 · round 1 · deferred · OVERTURNED by F-4\]/);
+});
+
+test('a side defect does not lock the round once the user has ruled on the failed card', () => {
+  const c = casePlan('side-ruled');
+  c.review({ lc: [c.finding('LC-1', 'step-2')] });
+  c.say('after the last retry', 'after the third retry');
+  c.add([fixOf('r1.LC-1', 'step-2')]);
+  c.verdict(c.gate(), { 'F-1': 'No.' }, [{ locus: 'step-1', issue: 'Step 1 now disagrees.' }]);
+  assert.equal(c.update({ id: 'F-1', userDecision: 'Keep it, at risk.' }).code, 0);
+  assert.equal(c.gate().next, 'next-round');
+  c.begin();
+  assert.match(c.context(2), /side defect at step-1: Step 1 now disagrees\./);
 });
 
 test('history of the previous skill version can be adopted', () => {

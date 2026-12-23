@@ -19,7 +19,7 @@ import { isHigh, needsCard } from './lib/findings.mjs';
 import { assemble, buildIndex, collectSources, currentSources, derivePlanId, hasContextSection, loadSnapshot, saveSnapshot } from './lib/plan.mjs';
 import { AGENT_TYPES, REVIEWERS, lastRound, loadState, newState, paths, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, runCli, sha, writeFileAtomic } from './lib/util.mjs';
-import { existsSync } from 'node:fs';
+import { existsSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const HELP = `Usage: node begin.mjs [<plan file | directory> ...] [--id <plan-id>] [--force]
@@ -80,16 +80,26 @@ runCli(() => {
     throw new CliError(`the previous round is not closed: ${open.join('; ')}. Finish the fix phase and the fix gate, or pass --force.`, 2, { open });
   }
 
+  const warnings = [];
   const round = state.rounds.length + 1;
   const staged = assemble(sources.files, sources.root);
   if (!staged.lines.some(line => line.trim() !== '')) throw new CliError('the plan is empty');
+  if (open.length > 0) {
+    // --force. A fix the gate failed, or never saw, is not settled: the reviewers of this round look at it first.
+    const previous = lastRound(state);
+    for (const fix of state.fixes) {
+      if (fix.round !== previous.n || fix.disposition === 'needs-user' || fix.status === 'settled') continue;
+      fix.unverified = { afterRun: previous.gate ? previous.gate.recorded : 0, objection: fix.gateReason || null };
+      fix.status = 'settled';
+    }
+    warnings.push(`started with --force while something was left open: ${open.join('; ')}. The reviewers are not told about findings without a card`);
+  }
   const index = buildIndex(staged);
   const planFile = paths.plan(root, planId, round);
   saveSnapshot(planFile, paths.planMeta(root, planId, round), staged);
 
   // What changed since the reviewers last looked.
   let changed = null;
-  const warnings = [];
   if (round > 1) {
     const prevText = paths.plan(root, planId, round - 1);
     const prevMeta = paths.planMeta(root, planId, round - 1);
@@ -113,6 +123,14 @@ runCli(() => {
   }
 
   const contextPresent = hasContextSection(staged);
+  if (!contextPresent) {
+    warnings.push('the plan has no "Context" section, so Test 1 and the Completeness reviewer are off in this round. If the plan states the original problem under another heading, add a short "## Context" section that repeats it and run begin.mjs again; do not rename a heading another tool reads (OpenSpec requires "## Why")');
+  }
+  // The round may be begun again. Answers given to the same text still hold; answers to another text do not.
+  const revisionHash = sha(staged.lines.join('\n'));
+  const sameText = Boolean(state.pending) && state.pending.n === round && state.pending.revisionHash === revisionHash;
+  const kept = [];
+  const setAside = [];
   const reviewers = {};
   for (const agent of REVIEWERS) {
     const contextFile = paths.context(root, planId, round, agent);
@@ -128,7 +146,6 @@ runCli(() => {
         index,
         changed,
         hint,
-        thresholds,
         projectRoot: resolveProjectRoot(),
         sourceRoot: sources.root,
         sourceFiles: staged.files.map(file => file.rel),
@@ -139,17 +156,28 @@ runCli(() => {
       prompt: dispatchPrompt(agent, round, contextFile, planFile, staged.lines.length),
       saveOutputTo: paths.output(root, planId, round, agent),
     };
+    const output = reviewers[agent].saveOutputTo;
+    if (existsSync(output)) {
+      if (!sameText) renameSync(output, `${output}.stale`);
+      (sameText ? kept : setAside).push(agent);
+    }
   }
+  if (kept.length > 0) warnings.push(`this round was begun before on the same text: the saved output of ${kept.join(', ')} still holds, dispatch only the other reviewers`);
+  if (setAside.length > 0) warnings.push(`the saved output of ${setAside.join(', ')} answers another text of the plan and was set aside (*.stale): dispatch all four reviewers`);
 
   const historyLinesRemoved = staged.files.reduce((sum, file) => sum + file.historyLinesRemoved, 0);
   if (historyLinesRemoved > 0) {
-    warnings.push(`${historyLinesRemoved} line(s) of Changelog / vN history were left out of the reviewed copy; review history lives in the ledger`);
+    const headings = staged.files.flatMap(file => file.historyHeadings).map(heading => `"${heading}"`);
+    warnings.push(
+      `${historyLinesRemoved} line(s) of Changelog / vN history were left out of the reviewed copy, under: ${headings.join(', ')}. Review history lives in the ledger. ` +
+        'If one of these is part of the plan, the reviewers do not see it: rename the heading and run begin.mjs again'
+    );
   }
 
   state.sourceRoot = sources.root;
   state.sources = sources.files;
   if (inputs) state.inputs = inputs;
-  state.pending = { n: round, startedAt: new Date().toISOString(), revisionHash: sha(staged.lines.join('\n')), planLines: staged.lines.length };
+  state.pending = { n: round, startedAt: sameText ? state.pending.startedAt : new Date().toISOString(), revisionHash, planLines: staged.lines.length };
   saveState(root, state);
 
   return {
@@ -159,6 +187,7 @@ runCli(() => {
     stateDir: paths.dir(root, planId),
     planFile,
     planLines: staged.lines.length,
+    sourceRoot: sources.root,
     sourceFiles: staged.files.map(file => file.rel),
     places: index.loci.length,
     contextSectionPresent: contextPresent,

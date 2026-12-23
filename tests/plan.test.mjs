@@ -35,6 +35,25 @@ test('heading ids: id tokens win, otherwise a slug', () => {
   assert.equal(headingId('Шаг 3 — миграция данных'), 'шаг-3-миграция-данных');
 });
 
+test('the Context section is recognised in any case, numbered, and in Russian', () => {
+  const has = line => hasContextSection({ lines: ['# Plan', line, 'text'] });
+  for (const line of ['## Context', '## context', '## 1. Context', '### 2.1 Context and goals', '## Контекст']) assert.equal(has(line), true, line);
+  for (const line of ['## Contextual menu', '## Background', 'Context', '#### Context']) assert.equal(has(line), false, line);
+});
+
+test('a section about version 1 of something is plan text, not review history', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'cr-plan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'versions.md');
+  writeFileSync(file, ['## Context', 'x', '## v1 endpoint', 'Keep it for one release.', '### v2', 'history entry', '## v2 endpoint', 'New.', ''].join('\n'));
+  const staged = assemble([file], dir);
+  const text = staged.lines.join('\n');
+  assert.ok(text.includes('Keep it for one release.'));
+  assert.ok(text.includes('## v2 endpoint'));
+  assert.ok(!text.includes('history entry'));
+  assert.deepEqual(staged.files[0].historyHeadings, ['### v2']);
+});
+
 test('single-file plan: history is left out, code fences are respected', () => {
   const dir = fixture({
     'plan.md': [

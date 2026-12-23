@@ -145,6 +145,18 @@ test('reopening a settled fix takes HIGH confidence and evidence', () => {
   assert.equal(unknown.bucket, 'SHOULD-DEFER');
 });
 
+test('a fix nobody verified can be contested by the next round without HIGH', () => {
+  const contest = round => { const finding = normalize({ locus: 'tasks#1.1', confidence: 'MED', bucket: 'SHOULD-DEFER', claim: 'c', reopens: 'F-3' }); finding.round = round; return finding; };
+  const fixes = [{ id: 'F-3', round: 1, disposition: 'applied', unverified: { afterRun: 1, objection: 'o' } }];
+  const next = contest(2);
+  applyReopenRule(next, fixes);
+  assert.equal(next.bucket, 'SHOULD-DEFER');
+  // One round of reviewers has looked at it by then: from there on it is as settled as any other fix.
+  const later = contest(3);
+  applyReopenRule(later, fixes);
+  assert.equal(later.bucket, 'REJECTED-RELITIGATION');
+});
+
 test('convergence keys are locus × test', () => {
   assert.deepEqual(findingKeys({ locus: ['tasks#1.1', 'design#d1'], test: 'Internal-contradiction' }), [
     'tasks#1.1::internal-contradiction',

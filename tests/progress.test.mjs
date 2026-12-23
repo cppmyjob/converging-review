@@ -179,7 +179,7 @@ test('advice restates the decision the scripts already took', () => {
 test('every guard the verdict can raise has its few words', () => {
   const source = readFileSync(new URL('../converging-review/scripts/lib/metrics.mjs', import.meta.url), 'utf-8');
   const reasons = [...source.matchAll(/ask\('([a-z0-9-]+)'/g)].map(match => match[1]);
-  assert.ok(reasons.length >= 9);
+  assert.ok(reasons.length >= 8);
   for (const reason of reasons) {
     const advice = progressData(state([round(1, [finding(1, ['a'])], { verdict: { decision: 'ask', reason } })]), thresholds).advice;
     assert.ok(!advice.includes(reason), `no plain-words explanation for the guard "${reason}"`);

@@ -10,18 +10,7 @@
 
 ## Per-finding format
 
-Each finding in MUST-FIX / SHOULD-DEFER / REQUIRES CLARIFICATION buckets contains the fields below. Different agents emphasise different fields per their mandate, but all fields are common.
-
-| Field | Purpose | Example |
-|---|---|---|
-| 1) Plan section + quote | Identify exact location | "SKILL.md Step 1: `node ${CLAUDE_SKILL_DIR}/scripts/begin.mjs`" |
-| 2) Reality (link + snippet) | What the artefact actually says (AV only) | Doc URL + verbatim snippet |
-| 3) 4-test mapping | Pass/fail per test | Test 1 PASS, Test 2 PASS, Test 3 PASS, Test 4 PASS |
-| 4) Triggered test | Primary triggering test name | "Claim-unresolvable" / "Internal-contradiction" / "Bug-recurrence" / "Evidence" / "Common-case" / one of the general 4 |
-| 5) Minimal fix | Localised correction ≤20 units | "Name `onFailure` in task 1.2 and in D2" |
-| 6) Confidence | HIGH / MED / LOW | HIGH |
-
-Keep each finding to these fields, with no narrative around them.
+A reviewer writes each finding once, as an object of the JSON marker block; there is no prose version beside it. Before the block it writes at most a short note: whether the fixes listed under "Check these first" hold, which candidates it rejected and by which rule, the result of any extra check its prompt asked for, and what it could not verify. The fields are listed under the schema below. Different agents emphasise different fields per their mandate, but all fields are common.
 
 ## JSON marker block schema
 
@@ -51,7 +40,7 @@ The orchestrator works from this block alone. A finding that exists only in the 
       "test": "Claim-unresolvable",
       "confidence": "HIGH",
       "bucket": "MUST-FIX",
-      "claim": "One sentence: what is wrong.",
+      "claim": "What is wrong, and what goes wrong because of it.",
       "quote": "The plan text the finding is about, verbatim.",
       "evidence": ["src/Service.cs:120 — what the artefact shows"],
       "fix": "One or two sentences: the minimal change.",
@@ -67,7 +56,8 @@ The orchestrator works from this block alone. A finding that exists only in the 
       "question": "The doubt, in one phrase.",
       "options": ["Option A", "Option B"],
       "recommended": "Option A",
-      "default": "Option A"
+      "default": "Option A",
+      "evidence": ["plan: design#d2 — the sentence that can be read both ways"]
     }
   ]
 }
@@ -81,7 +71,7 @@ The orchestrator works from this block alone. A finding that exists only in the 
 | `id` | `AV-1`, `LC-2`, …; clarification items `AV-C1`, … The orchestrator prefixes the round: `r3.AV-1` |
 | `locus` | Ids from the locus index of the context block, copied exactly; several when the finding spans places |
 | `section` | The same place in words, for the human reader |
-| `test` | Triggered test name; two tests are written `X + Y` |
+| `test` | Triggered test name: `Claim-unresolvable`, `Internal-contradiction`, `Bug-recurrence`, `Evidence`, `Common-case` or one of the other shared tests; two tests are written `X + Y` |
 | `confidence` | `HIGH`, `MED` (default) or `LOW` |
 | `bucket` | `MUST-FIX`, `SHOULD-DEFER` or `REQUIRES CLARIFICATION` |
 | `claim` | What is wrong, one sentence |
@@ -89,7 +79,7 @@ The orchestrator works from this block alone. A finding that exists only in the 
 | `evidence` | What the agent checked, each entry `where — what it shows`; `[]` when nothing was checked |
 | `fix` | The minimal change, one or two sentences |
 | `reopens` | The ledger entry this finding overturns, or `null` |
-| `question`, `options`, `recommended`, `default` | Clarification items only, in place of `claim` / `quote` / `evidence` / `fix` |
+| `question`, `options`, `recommended`, `default` | Clarification items only, in place of `claim` / `quote` / `fix`; their `evidence` says what the doubt rests on |
 
 ## Plain-text trailer
 
@@ -116,7 +106,7 @@ Normalisation of what was read:
 - `confidence` other than HIGH / LOW becomes MED.
 - A `MUST-FIX` that is not HIGH becomes `SHOULD-DEFER`; anything LOW becomes `AUTO-REJECT` and is not acted on.
 - `locus` entries are matched against the index (case-insensitive; "tasks 5.1" and "design D6" are tolerated). An unknown id is reported in `warnings`; a finding with no resolved locus falls back to its section text as the convergence key.
-- A finding with `reopens` that is not HIGH or has no evidence becomes `REJECTED-RELITIGATION` and is not acted on.
+- A finding with `reopens` that is not HIGH or has no evidence becomes `REJECTED-RELITIGATION` and is not acted on; `warnings` names it. The exception is an entry the previous round closed without a verifier's check: a finding about it counts like any other.
 - Per-agent MUST-FIX caps (AV 5, others 3): overflow moves to `SHOULD-DEFER` with `isCapOverflow`, and still counts as a blocker.
 
 ## Quarantine policy
@@ -130,7 +120,7 @@ If a reviewer's output cannot be read:
 After exhausting retries, `record.mjs <plan-id> --quarantine <agent>` records the round with partial coverage:
 
 - The quarantined reviewer is named in the verdict notes.
-- A round with nothing left to apply does not count as converged while a reviewer is missing: the verdict asks the user to re-run the missing reviewer or accept partial coverage.
+- A round with nothing left to apply does not count as converged while a reviewer is missing: the verdict asks the user to run another round or to accept partial coverage (`gate.mjs begin <plan-id> --accept-partial-coverage`). On silence another round runs once; when the same reviewer is missing again, the review stops.
 - The quarantine is per round — the next round dispatches all four again.
 
 ## Fix-gate verifier output

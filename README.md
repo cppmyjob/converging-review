@@ -14,7 +14,7 @@ The core trap: **a model cannot reliably review its own plan**. The same blind s
 
 | Agent | Role | What it looks for |
 |---|---|---|
-| 🧾 **Artefact Verifier** | Bureaucrat — literal reading, zero interpretation | Checks the plan's claims **against reality**: do the files, signatures, skill files, and tools the plan references actually exist (`file:line`). The only reviewer that checks the plan's claims against code and docs; Pre-mortem looks outside the plan only for evidence of past failures. |
+| 🧾 **Artefact Verifier** | Bureaucrat — literal reading, zero interpretation | Checks the plan's claims **against reality**: do the files, signatures, skill files, and tools the plan references actually exist (`file:line`). The only reviewer that checks the plan's claims one by one; Completeness and Pre-mortem look outside the plan only where their own scenario needs it. |
 | ⚖️ **Logic Contradictions** | Lawyer — hostile reading | **Direct contradictions** between steps that make a consistent implementation impossible. Not "ambiguity" — an actual conflict. |
 | 🐞 **Completeness** | Debugger — step-by-step replay | Replays the original scenario from the "Context" section step by step and looks for **gaps that lead to a recurrence** of the original problem. |
 | 📟 **Pre-mortem** | On-call operator — pager in week one | **Operational failure modes**: what breaks in the first week under normal user behaviour (requiring evidence, not speculation). |
@@ -29,7 +29,7 @@ A fifth agent works between rounds:
 
 - **Independence kills self-review bias** — agents don't see each other's findings and don't "agree among themselves," so they catch what self-review misses.
 - **Parallel lenses = broad coverage** — contradictions, non-existent artefacts, recurrences, and operational risks are caught simultaneously, not sequentially.
-- **A strict filter against noise** — the 4-test pre-filter and confidence scoring cut out scope creep and "what if," leaving only real blockers (MUST-FIX). "0 MUST-FIX" is a normal, expected result on a good plan.
+- **A filter against noise** — auto-reject patterns cut out scope creep and "what if"; four tests and confidence scoring tell blockers (MUST-FIX) from smaller defects (SHOULD-DEFER). Both are reported, verified and dealt with.
 - **Fixes that land the first time** — every finding is verified before it is written into the plan, and every fix is checked before it is reviewed.
 - **Convergence instead of an endless argument** — deterministic guards recognize when a plan genuinely converges versus when the review is "treading water," and stop the loop in time.
 
@@ -41,13 +41,13 @@ The review is **iterative** — it runs in rounds, and that's where the name com
 review (4 reviewers) → record → fix phase → fix gate (1 verifier on the diff)
 ```
 
-Each round produces findings in three buckets: real blockers (**MUST-FIX**), plausible but unverified remarks (**SHOULD-DEFER**), and questions to you (**REQUIRES CLARIFICATION**). All of them are dealt with: verified first, then applied, rejected with the evidence that refutes them, or put to you. Round after round the number of findings to apply should **fall** — e.g. `5 → 3 → 1 → 0`. A round that leaves **nothing to apply** means the plan has converged and is ready for `ExitPlanMode`.
+Each round produces findings in three buckets: real blockers (**MUST-FIX**), smaller or not yet verified defects (**SHOULD-DEFER**), and questions to you (**REQUIRES CLARIFICATION**). All of them are dealt with: verified first, then applied, rejected with the evidence that refutes them, or put to you. Round after round the number of findings to apply should **fall** — e.g. `5 → 3 → 1 → 0`. A round that leaves **nothing to apply** means the plan has converged and is ready for `ExitPlanMode`.
 
 And if the number *stops* falling, the tool doesn't loop forever — it halts and asks you:
 
 - **livelock** — blockers keep resurfacing while the count doesn't fall;
 - **novelty-stall** — every round blocks a place that was never flagged before;
-- **recurring place** — the same place gets a blocker in three different rounds: it needs a decision, not a fourth patch;
+- **recurring place** — the same place gets findings in four different rounds: it needs a decision, not one more patch (livelock and novelty-stall count blockers only);
 - **refix-stall** — fix phases mostly rewrite text that earlier fix phases wrote;
 - **yield-stall** — the number of findings to apply hasn't gone down for three rounds;
 - a hard limit on the number of rounds.
@@ -80,7 +80,7 @@ The review's history lives in that ledger, **outside the plan**: nothing is appe
 
 ## Not just plans
 
-Although the tool is tuned for plans, it can review **any artefact that has an "intent" and an "implementation of that intent"**: a design document or spec, a prompt, another skill, a set of code changes (diff/PR), requirements. The methodology adapts its notions to the artefact type — what counts as an "artefact," how to "verify" it, and what the "unit of fix size" is (for code it's ~20 lines, for a prompt a paragraph, for a document a bullet). The type is determined from the first line of the "Context" section; on ambiguity the agent raises a CLARIFICATION.
+Although the tool is tuned for plans, it can review **any artefact that has an "intent" and an "implementation of that intent"**: a design document or spec, a prompt, another skill, a set of code changes (diff/PR), requirements. The methodology adapts its notions to the artefact type — what counts as an "artefact," how to "verify" it, and what the "unit of fix size" is (for code it's ~20 lines, for a prompt a paragraph, for a document a bullet). The type is taken from the plan itself, and one plan may mix types.
 
 A plan may be **several files reviewed as one** — for example a change folder with a proposal, a design, specs and tasks.
 
@@ -105,7 +105,7 @@ The repository contains **two forms of the same tool**:
 | [`converging-review.md`](converging-review.md) | A single self-contained prompt document with the entire methodology | If you don't want to run scripts — just feed this file to the model |
 | [`converging-review/`](converging-review/) | A full Claude Code skill: the same prompt + Node scripts + subagents | If you want deterministic mechanics (state, convergence guards, the fix gate's checks) |
 
-**The skill was born from the md document** and does essentially the same thing. The only difference is execution: the document relies entirely on the model, while the skill offloads state, metrics and the fix gate's mechanical checks to deterministic Node scripts. Anyone wary of running scripts can simply use `converging-review.md`.
+**The skill was born from the md document** and follows the same method. The main difference is execution: the document relies entirely on the model, while the skill offloads state, metrics and the fix gate's mechanical checks to deterministic Node scripts. The document also keeps a few rules of its own, for example it gives the agents every tool. Anyone wary of running scripts can simply use `converging-review.md`.
 
 ---
 
@@ -115,7 +115,7 @@ A self-contained prompt: "launch 4 parallel Opus agents, each with its own manda
 
 - **4 agents** — Artefact Verifier (bureaucrat), Logic Contradictions (lawyer), Completeness (debugger), Pre-mortem (on-call operator).
 - **4-test pre-filter** — Bug-recurrence / No-new-abstractions / Not-discoverable / Not-already-addressed: a finding counts as a blocker only if it passes all 4.
-- **Confidence scoring** — HIGH → MUST-FIX, MED → SHOULD-DEFER, LOW → auto-reject. Guards against overconfidence and anti-Bayesian drift.
+- **Confidence scoring** — HIGH → MUST-FIX, MED → SHOULD-DEFER, LOW → auto-reject. Guards against overconfidence.
 - **Auto-reject patterns** — scope creep, observability polish, paranoid what-if, "admin forgot X," multi-host fantasies.
 - **Fix phase** — the five rules above, with a fifth agent checking the diff.
 - **Convergence tracking** — P-index, livelock, novelty-stall, recurring place, trajectory label, computed from a review ledger kept next to the plan.
@@ -207,9 +207,8 @@ Review state is stored per plan under `<project>/.claude/converging-review/state
 4. Refix-stall → ask.
 5. Yield-stall (round ≥ 4) → ask.
 6. Round limit reached → ask.
-7. Cap-overflow ≥ 3 with an empty MUST-FIX bucket → ask.
-8. Nothing to apply, nothing open, all four reviewers heard → **converged** (`ExitPlanMode`). Round 1 with no findings and no artefact checked → ask first.
-9. Otherwise → fix phase, fix gate, next round. More than 3 MUST-FIX in a round adds the advice to re-plan to a smaller scope.
+7. Nothing to apply, nothing open, all four reviewers heard → **converged** (`ExitPlanMode`). Round 1 with no findings and no artefact checked → ask first.
+8. Otherwise → fix phase, fix gate, next round. More than 3 MUST-FIX in a round adds the advice to re-plan to a smaller scope.
 
 ---
 
@@ -218,15 +217,16 @@ Review state is stored per plan under `<project>/.claude/converging-review/state
 The skill and its sub-agents live in two different places — Claude Code discovers each by directory, so both copies are required.
 
 ```bash
-# 1. The skill itself
-cp -r converging-review ~/.claude/skills/converging-review
+# 1. The skill itself (the "/." matters: without it an installed copy is not replaced)
+mkdir -p ~/.claude/skills/converging-review
+cp -r converging-review/. ~/.claude/skills/converging-review/
 
 # 2. The 5 sub-agents (SKILL.md dispatches them by name and hard-errors if they are missing)
 mkdir -p ~/.claude/agents
 cp converging-review/agents/cr-*.md ~/.claude/agents/
 ```
 
-Then restart the Claude Code session — skills and agents are both discovered at session start.
+The same commands upgrade an installed copy. Always do both steps: the agents and the scripts share one contract. Claude Code picks up the new files within seconds. If it does not see the agents, restart it.
 
 For a project-local install, use `.claude/skills/` and `.claude/agents/` inside the repository instead of `~/.claude/`.
 
@@ -236,7 +236,7 @@ To uninstall, remove `~/.claude/skills/converging-review` and the five `~/.claud
 
 ### Permissions
 
-`SKILL.md` pre-approves `Bash(node *)` and `Write` (the orchestrator saves reviewer outputs and ledger cards into the state folder). Edits to your plan files in the fix phase are **not** pre-approved: they follow your session's normal permission mode.
+`SKILL.md` pre-approves the skill's own scripts (`Bash(node ${CLAUDE_SKILL_DIR}/scripts/*)`, not any `node` command) and `Write` (the orchestrator saves reviewer outputs and ledger cards into the state folder). Edits to your plan files in the fix phase are **not** pre-approved: they follow your session's normal permission mode. The state folder lies under `.claude`, which Claude Code treats as a protected path: depending on the permission mode it may ask before each file is saved there. `CR_STATE_DIR` moves the state to a folder of your choice.
 
 ### Upgrading from the first version
 
@@ -275,7 +275,7 @@ If you don't want to run scripts — close the plan-mode questionnaire and type 
 
 The model will read the document, run the plan through the 4 roles, fix it by the rules of the fix phase, and iterate rounds until a round leaves nothing to apply or a guard stops the loop.
 
-Both options do the same thing — choose based on whether you need the deterministic mechanics of the scripts or "review in the model's head" is enough.
+Both options follow the same method — choose based on whether you need the deterministic mechanics of the scripts or "review in the model's head" is enough.
 
 ---
 
@@ -299,3 +299,4 @@ It was developed and tested on **Claude Code**. But there's nothing Claude-speci
 - After `ExitPlanMode` is already approved (the review is preventive, not retrospective).
 - Pure refactor PRs with no plan artefact.
 - Documents without a "what we're going to do" structure (specs, schemas, READMEs without steps).
+- A prompt or a skill that is not under version control: the fix phase edits the file in place, so there has to be a way back.

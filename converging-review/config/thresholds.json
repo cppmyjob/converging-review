@@ -4,6 +4,7 @@
   "maxRounds": 12,
 
   "fixBudgetLines": 20,
+  "patchChainMax": 2,
   "gateMaxIterations": 1,
 
   "antiOverconfidencePctHigh": 0.6,
@@ -11,24 +12,19 @@
   "livelockPIndexMax": 0.5,
   "noveltyStallMinRound": 5,
   "noveltyStallWindow": 3,
-  "recurrenceThreshold": 3,
+  "recurrenceThreshold": 4,
   "yieldStallMinRound": 4,
   "yieldStallWindow": 3,
   "refixStallRounds": 2,
   "refixStallRatio": 0.5,
   "refixStallMinLines": 10,
-  "confidenceCollapseRounds": 3,
-  "transRoundEscalationMinRounds": 3,
   "replanMustFixThreshold": 3,
-  "capOverflowMustFixThreshold": 3,
   "perAgentCaps": {
     "av": 5,
     "lc": 3,
     "cm": 3,
     "pm": 3
   },
-  "softCapOwnBullets": 5,
-  "hardCeilingPerAgent": 8,
-  "largePlanLOC": 500,
+  "hardCeilingPerAgent": 15,
   "parseRetryBudget": 2
 }

@@ -80,17 +80,17 @@ test('apply scope "must-fix": remarks alone do not keep the loop going', () => {
   assert.equal(verdictOf(state([[blocker('a#1')], [remark(), remark()]]), thresholds).decision, 'converged');
 });
 
-test('the same place blocked in three rounds asks for a decision', () => {
-  const rounds = [[blocker('design#d3')], [remark()], [blocker('design#d3', 'Evidence')], [blocker('design#d3', 'Claim-unresolvable')]];
+test('the same place with findings in four rounds asks for a decision, blockers or not', () => {
+  const rounds = [[remark('design#d3')], [remark('design#d3')], [blocker('a#1')], [remark('design#d3')], [blocker('design#d3', 'Claim-unresolvable')]];
   const metrics = computeMetrics(state(rounds), base);
-  assert.deepEqual(metrics.recurringLoci, [{ locus: 'design#d3', rounds: [1, 3, 4] }]);
+  assert.deepEqual(metrics.recurringLoci, [{ locus: 'design#d3', rounds: [1, 2, 4, 5] }]);
   const verdict = computeVerdict(state(rounds), metrics, base);
   assert.equal(verdict.decision, 'ask');
   assert.equal(verdict.reason, 'recurring-locus');
-  assert.match(verdict.message, /design#d3 \(rounds 1, 3, 4\)/);
+  assert.match(verdict.message, /design#d3 \(rounds 1, 2, 4, 5\)/);
 
-  // Two rounds is not yet a pattern, and a fourth repeat does not ask again.
-  assert.equal(verdictOf(state(rounds.slice(0, 3))).decision, 'fix');
+  // Three rounds is not yet a pattern, and the very next repeat does not ask again.
+  assert.equal(computeMetrics(state(rounds.slice(0, 4)), base).recurrenceEscape, false);
   assert.equal(computeMetrics(state([...rounds, [blocker('design#d3')]]), base).recurrenceEscape, false);
   assert.equal(computeMetrics(state([...rounds, [blocker('design#d3')], [blocker('design#d3')]]), base).recurrenceEscape, true);
 });
@@ -140,6 +140,12 @@ test('refix-stall: recent fix phases mostly rewrote earlier fixes', () => {
 
   const healthy = state([round(remarks(4), 30, 0), round(remarks(3), 20, 12), round(remarks(2), 20, 4), remarks(1)]);
   assert.equal(verdictOf(healthy).decision, 'fix');
+  // Nothing left to apply: the plan has converged, whatever the fix phases looked like.
+  const done = state([round(remarks(4), 30, 0), round(remarks(3), 20, 12), round(remarks(2), 20, 15), []]);
+  assert.equal(verdictOf(done).decision, 'converged');
+  // A small fix phase since then: the rewriting has stopped, so the guard does not fire on old rounds.
+  const over = state([round(remarks(5), 20, 12), round(remarks(4), 20, 15), round(remarks(3), 5, 0), remarks(2)]);
+  assert.equal(verdictOf(over).decision, 'fix');
   // A handful of lines is too small a sample to call a stall.
   const tiny = state([round([remark('a#1')], 4, 4), round([remark('a#2')], 4, 4), [remark('a#3')]]);
   assert.equal(verdictOf(tiny).decision, 'fix');

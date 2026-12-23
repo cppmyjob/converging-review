@@ -1,15 +1,16 @@
 # Confidence Rubric and 4-test Pre-filter
 
+Background for the orchestrator. The reviewers do not read this file: what they apply is in their own definitions (`agents/cr-*.md`), and where the two differ, the definitions hold.
+
 ## Contents
-- 4-test pre-filter (mandatory for every finding candidate)
+- 4-test pre-filter (what counts as MUST-FIX)
 - Confidence levels (HIGH / MED / LOW)
 - Anti-overconfidence trigger
-- Trans-round escalation guard
 - Decoupled critique-revision pipeline
 
 ## 4-test pre-filter
 
-A finding is a candidate for the plan only if it passes ALL FOUR tests below. The final bucket is determined by Confidence (see next section), not the count of passed tests.
+MUST-FIX takes ALL FOUR tests below. The tests choose the bucket, they do not decide whether a defect is reported. A real defect that fails test 1, 2 or 3 is reported as SHOULD-DEFER; if it fails test 2, the fix says that it needs re-planning. A concern that fails test 4 is already settled and is not reported.
 
 ### Test 1 — Bug-recurrence
 
@@ -25,7 +26,7 @@ The concern is a blocker only if discovery during implementation forces a re-pla
 
 ### Test 4 — Not-already-addressed
 
-Read the "Settled decisions (ledger)" section of the context block: what earlier rounds decided, with the evidence behind each decision. A concern an entry already answers → NOT a finding. Reformulating an accepted fix → NOT a finding. Reopening an entry takes a HIGH finding with evidence that the entry is wrong, named in `reopens`. Empty ledger (round 1) → auto-pass.
+Read the "Settled decisions (ledger)" section of the context block: what earlier rounds decided, with the evidence behind each decision. A concern an entry already answers → NOT a finding. Reformulating an accepted fix → NOT a finding. Reopening an entry takes a HIGH finding with evidence that the entry is wrong, named in `reopens`; an entry the gate did not verify may be contested in the next round without HIGH. Empty ledger (round 1) → auto-pass.
 
 ### Fallbacks
 
@@ -45,27 +46,20 @@ Awarded only when ALL of these hold:
 
 ### MED
 
-The finding is plausible but one of: ambiguous interpretation, missing exact citation, or one pre-filter test contested under reasonable counter-prior. Default when in doubt.
+A real defect that is not a blocker (it fails test 1, 2 or 3), or a plausible one with an ambiguous interpretation, no exact citation, or a test contested under a reasonable counter-prior. A defect that can be quoted from the plan or shown in an artefact is MED at least. Default when in doubt.
 
 ### LOW
 
-Speculation ("what if…"), artefact "should be" without verbatim citation, contested by multiple pre-filter tests.
+Speculation ("what if…"), or an artefact that "should be" there without a verbatim citation. Failing a test never makes a shown defect LOW.
 
 ### Tie-break rules
 
 - Doubt between HIGH and MED → MED.
-- Pre-filter pass status determines candidacy, NOT confidence bucket.
-- Confidence determines the bucket: HIGH → MUST-FIX, MED → SHOULD-DEFER (or CLARIFICATION when one test is contested), LOW → auto-reject.
+- Confidence determines the bucket: HIGH → MUST-FIX, MED → SHOULD-DEFER (or CLARIFICATION when only the user can settle it), LOW → auto-reject.
 
 ## Anti-overconfidence trigger
 
-If an agent has n≥4 findings AND ≥60% are HIGH, re-test every HIGH. Typical reviews produce 1-2 HIGH; 60%+ HIGH at n≥4 suggests the agent is over-flagging. Downgrade to MED only those that fail the second-pass 4-test re-check. Findings with verifiable artefact citations (Artefact-verifier outputs in particular) are protected from this downgrade.
-
-## Trans-round escalation guard (orchestrator-side)
-
-Defends against anti-Bayesian confidence drift in multi-round debate (LLMs tend to grow more confident across rounds even when given counter-evidence; see arXiv 2505.19184).
-
-If the share of HIGH among MUST-FIX strictly increases over the last `transRoundEscalationMinRounds` (3) rounds, `record.mjs` adds a note to the verdict: "re-check the HIGH classifications". Nothing is downgraded automatically.
+If an agent has n≥4 findings AND ≥60% are HIGH, re-test every HIGH: 60%+ HIGH at n≥4 suggests the agent is over-flagging. Downgrade to MED only those that fail the second-pass 4-test re-check. Findings with verifiable artefact citations (Artefact-verifier outputs in particular) are protected from this downgrade.
 
 ## Decoupled critique-revision pipeline (per finding)
 
@@ -73,11 +67,11 @@ After classification, each agent runs the following pipeline before emitting fin
 
 ### Step 1 — Cleanup
 
-Run each finding through the auto-reject patterns (see auto-reject-patterns.md). Remove ONLY exact matches. Do NOT invent new rejection reasons.
+Run each finding through the auto-reject patterns (see auto-reject-patterns.md). Remove ONLY exact matches. Do NOT invent new rejection reasons. The patterns reject wishes for more than the plan promises, not a gap in something the plan itself promises or relies on.
 
 ### Step 2 — Classify
 
-Bucket each survivor: MUST-FIX / SHOULD-DEFER / REQUIRES CLARIFICATION based on the 4-test pass/contestation pattern + Confidence + anti-overconfidence trigger. Doubt → CLARIFICATION, never silently delete.
+Bucket each survivor: MUST-FIX / SHOULD-DEFER / REQUIRES CLARIFICATION based on the 4-test pass/contestation pattern + Confidence + anti-overconfidence trigger. A doubt about severity → SHOULD-DEFER; a doubt only the user can settle → CLARIFICATION. Never silently delete.
 
 ### Step 3 — Revision (decoupled re-check)
 
@@ -87,6 +81,6 @@ This step decouples generation (initial classification) from measurement (revise
 
 Findings with exact verifiable artefact citations (file:line + snippet) are protected from this downgrade.
 
-### Step 4 — Sanity
+### Step 4 — Second look
 
-Better to emit 2 HIGH-confidence findings than 5 MED/LOW. NO MUST-FIX is the expected outcome on a converging plan; do not manufacture findings to fill space.
+Go down the locus index once more. For every place: was a defect noticed there that is not in the list? Add it, or name the rule that rejects it. Zero findings is a valid result once the whole plan has been checked; do not manufacture findings to fill space.

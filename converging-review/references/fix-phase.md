@@ -21,7 +21,7 @@ Every finding that needs dealing with ends on exactly one ledger card: MUST-FIX,
 
 | Disposition | When | Required fields |
 |---|---|---|
-| `applied` | The claim was verified and the plan was changed | `findings`, `loci`, `decision`, `evidence`; optional `terms`, `amends`, `reopens` |
+| `applied` | The claim was verified and the plan was changed | `findings` (or `answers`), `loci`, `decision`, `evidence`; optional `terms`, `amends`, `reopens` |
 | `rejected` | Verification refuted the claim | `findings`, `reason`, `evidence` |
 | `deferred` | The claim is true but lies outside what the plan sets out to do | `findings`, `reason` |
 | `needs-user` | It takes a decision only the user can make | `findings`, `question`; later `answered`, `answer` |
@@ -34,9 +34,11 @@ Field meanings:
 - `evidence` — what you checked before writing the change: an artefact (`path:line — what it shows`) or, for a change that only makes the plan consistent with itself, the plan place it follows (`plan: design#d1 — the sentence`).
 - `terms` — the identifiers or phrases you ran `ripple.mjs` with. The gate lists where they still occur outside the card's places.
 - `answer` — what the user answered to a clarification the card covers. Valid on any disposition. It is shown to the verifier as given by the user, apart from the evidence: an answer cannot be checked against an artefact, and a verifier that is not told about it will doubt the fix.
+- `answers` — on an `applied` card, in place of `findings`: id of an answered `needs-user` card of an earlier round. The edit follows from what the user said, not from a finding of this round. The question and the answer are shown to the verifier.
 - `amends` — id of an earlier applied card whose text this patch adjusts while its decision still holds. A list of ids (`["F-1", "F-4"]`) when the patch adjusts text of several cards: the gate wants every one of them declared.
-- `reopens` — id of an earlier applied card whose decision this patch overturns, or a list of ids. Accepted only when the card covers a HIGH finding that carries evidence.
-- `userDecision` — the user's own ruling on the card, recorded after the gate escalated ("keep as is, at risk", "restored, leave unfixed"). It settles the card without the verifier. Valid on any disposition.
+- `reopens` — id of a settled card of an earlier round whose decision this patch overturns, or a list of ids. An answer of the user can be overturned only by the user. Otherwise accepted when the card covers a HIGH finding that carries evidence, when it follows from what the user said (`answer`, `answers` or `userDecision`), or when the previous round closed the reopened card without a verifier's check. The ledger marks the reopened card as overturned.
+- A chain of fixes: a card that `amends` or `reopens` a card which itself did so is the third patch in a row to the same text. Only the first `patchChainMax` (2) patches in a row may add to a text: the gate refuses a later one that makes the rewritten text longer, counted in words. `userDecision` lifts the refusal.
+- `userDecision` — the user's own ruling on the card, recorded after the gate escalated ("keep as is, at risk", "restored, leave unfixed"). It settles the card without the verifier. Valid on any disposition. An `applied` card that carries it needs no `findings`: this is how an edit the user made while the round was open is recorded; the reviewers of the next round are told to check it first. When such an edit, or one that followed from an answer, is taken back: restore the text and make the card `deferred` with a `reason` and `userDecision`.
 
 Commands:
 
@@ -46,7 +48,7 @@ node scripts/fix.mjs update <plan-id> --file <card.json>   # {"id": "F-3", ...ch
 node scripts/fix.mjs list <plan-id>                        # cards of the round, findings still uncarded
 ```
 
-`add` is all-or-nothing: one invalid card and none is added. `update` works on cards of the current round only and puts the card back in the gate. A card of an earlier round is settled history; to overturn it, write a new card with `reopens`.
+`add` is all-or-nothing: one invalid card and none is added. `update` works on cards of the current round and puts the card back in the gate. On an open question of an earlier round it records the answer and nothing else. Any other card of an earlier round is settled history; to overturn it, write a new card with `reopens`.
 
 ## The five rules of a patch
 
@@ -54,7 +56,7 @@ node scripts/fix.mjs list <plan-id>                        # cards of the round,
 2. **Patch every place at once.** A plan states the same fact in several places — a decision, the requirement that follows from it, the task that implements it, the check that verifies it. Run `ripple.mjs --locus <id>` to see which identifiers of the place occur elsewhere and `ripple.mjs --term "<text>"` to list every occurrence. Each hit is changed in the same patch or consciously left alone.
 3. **One patch per place.** Findings of different reviewers about the same place are reconciled into one change. Two reviewers proposing incompatible fixes for one place is a question for the user, not a reason to write both.
 4. **Stay inside the finding.** Replace text in place; do not leave the old statement next to the new one. No new sections, tasks or mechanisms the finding did not ask for. No review history in the plan — no "the previous revision said", no Changelog entry. Budget: `fixBudgetLines` (20) added lines per finding; a fix that needs more is a re-plan decision for the user.
-5. **Leave settled decisions alone.** Text written by an earlier fix is touched only on purpose: `amends` when the earlier decision still holds, `reopens` when a HIGH finding with evidence overturns it.
+5. **Leave settled decisions alone.** Text written by an earlier fix is touched only on purpose: `amends` when the earlier decision still holds, `reopens` when a HIGH finding with evidence, or the user, overturns it.
 
 Patches go to the plan's source files. The staged copies in the state folder (`plan.rN.md`) are snapshots for the reviewers and for the diff; editing them changes nothing.
 
@@ -67,7 +69,7 @@ Blocking — the verifier is not dispatched until these are gone:
 | Flag | Cause | Remedy |
 |---|---|---|
 | Findings without a card | A finding of the round is on no card | `fix.mjs add` |
-| Edit no applied card accounts for | A changed place is named by no applied card (also when the stray edit sits right next to a legitimate one) | Add the place to the card's `loci`, or undo the edit |
+| Edit no applied card accounts for | A changed place is named by no applied card (also when the stray edit sits right next to a legitimate one) | Add the place to the card's `loci`, or undo the edit if it is your own. An edit the user made stays: an `applied` card with `userDecision` and no `findings` |
 | Applied card that changed nothing | No change in any place the card names | Make the change, or change the disposition |
 | Re-edit of an earlier fix | Lines written by an earlier applied card were replaced, and no covering card declares `amends` or `reopens` | Declare it, or restore the text |
 | Unverified repair | The last gate run reported collateral defects and no card is back in the gate | `fix.mjs update` on the card responsible |
@@ -86,7 +88,7 @@ With no blocking flag, `gate.mjs begin` writes a context block and names one age
 
 The verifier answers PASS or FAIL per card:
 
-- an applied card passes when the change closes the finding, every claim it writes checks out against the artefact, no other place still states the old version, nothing next to it broke, and it is no bigger than the finding;
+- an applied card passes when the change closes the finding, every claim it writes checks out against the artefact, no other place still states the old version, and nothing next to it broke; extra text fails it only when it makes claims nobody verified;
 - a rejected card passes when the recorded evidence really refutes the finding;
 - a deferred card passes when the finding really is out of scope.
 
@@ -96,9 +98,10 @@ It may also report collateral defects: damage a fix did in a place no card names
 
 | Result | `next` |
 |---|---|
-| Every card passed, no collateral, a question to the user is open | `ask-user` |
-| Every card passed, no collateral, nothing was applied or the round was the final one | `converged` |
+| Every card passed, no collateral, a question to the user is open (of this round or an earlier one) | `ask-user` |
+| Every card passed, no collateral, nothing was applied or the round was the final one, every reviewer was heard (or the user accepted partial coverage) | `converged` |
 | Every card passed, no collateral | `next-round` |
+| The plan was edited while the verifier was at work | `resolve-blocking` |
 | A card failed for the first time, or collateral was reported | `repair` |
 | A card failed for the second time | `escalate` |
 
@@ -113,7 +116,7 @@ A failed card for which no repair was recorded keeps the verifier's objection: `
 
 On `escalate`: repair the card and record the repair if you can; otherwise the user rules on each failed card. Keep the fix at risk → `fix.mjs update` with `"userDecision"`. Restore the original text → undo the edit, then `fix.mjs update` with `"disposition": "deferred"`, a `reason` and `"userDecision"`. Either way the card is settled, and `gate.mjs begin` closes the round.
 
-A round is closed when its gate passes, or when every card the verifier failed has a recorded repair and no verifier run is left. `begin.mjs` refuses to open the next round before that (`--force` overrides, for the case where the user decided to stop fixing).
+A round is closed when its gate passes, or when every card the verifier failed has a recorded repair and no verifier run is left. `begin.mjs` refuses to open the next round before that. `--force` overrides: a fix the gate failed goes to the next round as not verified, and findings without a card are dropped.
 
 ## When to ask the user
 
@@ -131,4 +134,4 @@ An unanswered question becomes a `needs-user` card. The review does not converge
 
 `state.json` holds the cards; `ledger.md` next to it is the same content for a person to read: the progress report (a grid with one column per round — see "Progress report" in [edge-cases.md](edge-cases.md)) and one line per decision. `state.mjs ledger <plan-id>` prints it.
 
-The ledger replaces the plan's Changelog as the review's memory. Reviewers of later rounds get it in their context block under "Settled decisions" — the decision and its evidence, not just a label — and may reopen an entry only with a HIGH finding that carries evidence.
+The ledger replaces the plan's Changelog as the review's memory. Reviewers of later rounds get it in their context block under "Settled decisions" — the decision and its evidence, not just a label — and may reopen an entry only with a HIGH finding that carries evidence; an entry the gate did not verify may be contested in the next round like any other text.

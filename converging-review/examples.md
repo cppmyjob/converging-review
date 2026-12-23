@@ -2,7 +2,7 @@
 
 ## Contents
 - Example 1: Correct AV finding (HIGH MUST-FIX with verifiable artefact)
-- Example 2: Correct REQUIRES CLARIFICATION (Lawyer borderline 3-of-4 tests)
+- Example 2: Correct REQUIRES CLARIFICATION (two readings that both work)
 - Example 3: Auto-rejected scope creep
 - Example 4: Cap-overflow round (AV produces 7 HIGHs)
 - Example 5: Novelty-stall escape (round 5 with 3 fresh-locus HIGHs)
@@ -14,91 +14,55 @@
 
 ## Example 1 — Correct AV finding (HIGH MUST-FIX)
 
-```
-### AV-1 — Step 4 fallback path is architecturally non-functional
-
-1) Plan section + quote (SKILL.md lines 156-163, Step 4 dispatch fallback):
-   "If subagent_type for custom agents is not accepted on this Claude Code
-    version, fall back to using the agent files via @-mentions inside a
-    generic general-purpose Agent call: Agent(subagent_type: "general-purpose",
-    prompt: "@cr-artefact-verifier — <context block>")"
-
-2) Reality (Claude Code subagent docs, code.claude.com/docs/en/sub-agents):
-   - "Subagents cannot spawn other subagents. If your workflow requires
-     nested delegation, use Skills or chain subagents from the main
-     conversation." (line 715 of fetched doc)
-   - "@agent-<name> for local subagents" (correct mention syntax, line 618)
-
-3) 4-test mapping:
-   - Bug-recurrence: PASS (when subagent_type rejected, fallback fails silently → no review fires)
-   - No-new-abstractions: PASS (replace with hard-error, ≤20 LOC)
-   - Not-discoverable: PASS (only at runtime when fallback fires)
-   - Not-already-addressed: PASS (introduced this round)
-
-4) Triggered test: Claim-unresolvable (artefact does not exist as described)
-
-5) Minimal fix: Replace fallback (lines 158-163) with hard-error message
-   instructing user to relaunch session with subagents auto-discovered
-   from ~/.claude/agents/.
-
-6) Confidence: HIGH (exact docs citations + verbatim plan quote + single
-   interpretation; protected from downgrade by AV-citation rule).
-```
-
-Why this is HIGH and not MED:
-- Two independent doc citations (line 715 + line 618) provide verifiable artefact reality.
-- Plan quote is verbatim with file:line reference.
-- All 4 tests pass without context guesses.
-- Decoupled revision (opposite-prior re-check) cannot dismiss it as scope creep — the fallback IS the documented escape route, and its non-functionality is provable.
-
-The same finding in the JSON marker block — the only form the orchestrator reads:
+The plan unlocks a form when `RetryPolicy` raises `exhausted`, and the class raises no events: it only computes the delay before the next attempt. As the reviewer reports it, in the JSON marker block:
 
 ```json
 {
   "id": "AV-1",
-  "locus": ["step-4"],
-  "section": "SKILL.md Step 4, dispatch fallback",
+  "locus": ["tasks#1.2", "design#d2"],
+  "section": "tasks 1.2 / design D2",
   "test": "Claim-unresolvable",
   "confidence": "HIGH",
   "bucket": "MUST-FIX",
-  "claim": "The fallback dispatches a subagent from inside a subagent, which Claude Code does not allow.",
-  "quote": "fall back to using the agent files via @-mentions inside a generic general-purpose Agent call",
-  "evidence": ["code.claude.com/docs/en/sub-agents — \"Subagents cannot spawn other subagents.\""],
-  "fix": "Replace the fallback with a hard error telling the user to relaunch the session.",
+  "claim": "RetryPolicy raises no events, so nothing unlocks the form after the last attempt.",
+  "quote": "Unlock the form when `RetryPolicy` raises `exhausted`",
+  "evidence": ["src/RetryPolicy.ts:12 — nextDelay(attempt) is the only member of the class"],
+  "fix": "Unlock the form where UploadClient.send returns the error of the last attempt; say so in task 1.2 and in D2.",
   "reopens": null
 }
 ```
+
+Why this is HIGH and not MED:
+- The evidence is an exact line of the artefact, and the plan quote is verbatim.
+- The plan text has a single interpretation.
+- All 4 tests pass without context guesses. Test 3 decides: this is not a wrong name the implementer corrects on the spot. The whole of task 1.2 rests on an event that does not exist, so its approach has to change; without that the form stays locked, which is the problem the Context section describes.
 
 ---
 
 ## Example 2 — Correct REQUIRES CLARIFICATION
 
-```
-### LC-C1 — CLI flag spelling: --agent vs --agents
+D1 says the client retries three times, task 2.1 tests five attempts, and nothing in the plan says which number is meant.
 
-Sub-section: lines 14, 177, 601 of plan.
-
-Doubt (one phrase): The plan uses --agent (singular, lines 14 and 601) for
-unit-testing a single subagent and --agents (plural, line 177) inside the
-hard-error message — but if the actual Claude Code CLI flag has only one
-spelling, one of the call-sites is wrong.
-
-Options (≤4, one marked Recommended):
-1. Both forms exist as documented Claude Code CLI flags (--agent for single
-   one-shot, --agents for multi-injection JSON). Lawyer accepts; no fix
-   needed. (Recommended pending AV verification)
-2. Only --agents exists — fix lines 14 and 601 to plural.
-3. Only --agent exists — fix line 177 to singular and adjust path expansion.
-4. Different real flag names entirely (e.g. --agents-dir).
-
-Default at silence: option 1 (assume both spellings real, defer concrete
-verification to Agent 1 / Artefact Verifier).
+```json
+{
+  "id": "LC-C1",
+  "locus": ["design#d1", "tasks#2.1"],
+  "section": "design D1 / tasks 2.1",
+  "test": "Internal-contradiction",
+  "confidence": "MED",
+  "bucket": "REQUIRES CLARIFICATION",
+  "question": "Three attempts (D1) or five (task 2.1)?",
+  "options": ["Three", "Five"],
+  "recommended": "Three",
+  "default": "Three",
+  "evidence": ["plan: design#d1 — retries three times", "plan: tasks#2.1 — tests five attempts"]
+}
 ```
 
 Why CLARIFICATION and not MUST-FIX or SHOULD-DEFER:
-- Lawyer scope is internal contradictions, not flag verification (that's AV).
-- 3 of 4 tests pass uncertainly; 1 test (artefact verification) is outside Lawyer's mandate.
-- Cap: ≤2 CLARIFICATION items per agent; orchestrator deduplicates and limits to 4 total in AskUserQuestion.
+- The happy path works with either number, so the contradiction does not block it.
+- Only the user can choose. A doubt an artefact can settle (does this flag exist, is this name right) is not a question for the user: it is checked against the artefact.
+- Cap: ≤2 CLARIFICATION items per agent. The orchestrator asks all of them, at most 4 per AskUserQuestion call.
 
 ---
 
@@ -139,8 +103,6 @@ Cap-overflow is reported (count > 0 for AV):
 - `record.mjs` prints a warning: "av: 2 MUST-FIX finding(s) over the cap were moved to SHOULD-DEFER; they still count as blockers". Tell the user: the visible MUST-FIX bucket is truncated, a manual sanity check or a scope reduction to MVP is worth considering.
 - Counts and convergence metrics (P-index, Jaccard, recurrence) STILL count AV-6 and AV-7 as blockers (cap-overflow doesn't hide work from the trajectory tracker), and both get a fix card like any other finding.
 
-If AV cap-overflow ≥ 3 AND in-bucket MUST-FIX = 0, the verdict asks the user instead of reporting a clean round (the apparent zero-MUST-FIX is fake, hidden by truncation).
-
 ---
 
 ## Example 5 — Novelty-stall escape
@@ -169,7 +131,7 @@ Verdict: the novelty-stall guard fires.
 
 This catches plans that are "productive" (each round closes the previous bug) but never actually converge — every fix introduces a fresh bug at a new locus. The plan is producing motion without progress; user must decide whether to scope down or accept the backlog.
 
-The opposite pattern has its own guard: when the SAME place gets a blocker in three different rounds, the verdict is `reason: "recurring-locus"` — that place needs a decision, not a fourth patch.
+The opposite pattern has its own guard: when the SAME place gets findings in four different rounds, the verdict is `reason: "recurring-locus"` — that place needs a decision, not one more patch.
 
 ---
 
@@ -214,7 +176,7 @@ With the gate, the verifier checks rule 2 ("every claim it writes is true") on t
 {"card": "F-7", "verdict": "FAIL", "reason": "src/UploadClient.ts:88-97 — send() catches its own exceptions and returns an error result, so throwing there does not fail the upload."}
 ```
 
-`gate.mjs record` → `next: "repair"`. The fixer names a point that does propagate, records it with `fix.mjs update`, and the gate runs once more. The reviewers of the next round never see the wrong version.
+`gate.mjs record` → `next: "repair"`, `verifierRunsLeft: 0`. The fixer names a point that does propagate and records it with `fix.mjs update`; `gate.mjs begin` then closes the round without a second verifier run. F-7 is marked as not verified, and the reviewers of the next round are told to check it first. They never see the wrong version.
 
 ---
 

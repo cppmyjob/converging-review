@@ -27,7 +27,7 @@ Cases that concern the reviewers. The agents do not read this file: what they ac
 
 - Apply each branch's "default on silence" verbatim (`verdict.defaultOnSilence`; `halt` = stop without declaring the plan ready).
 - A clarification left unanswered gets a `needs-user` card; the review does not converge while one is open.
-- The session does not block — orchestrator proceeds with the documented default.
+- The session does not block: rounds may go on while a question is open, and its answer can be recorded in any later round. The `default` of a clarification is what the reviewer suggests; nobody applies it in the user's place.
 
 ### Trans-round prompt-injection guard
 
@@ -70,7 +70,7 @@ The round number is the number of rounds recorded in `state.json` plus one. The 
 
 ### Review history in the plan
 
-`## Changelog` blocks and standalone `### vN` sections are left out of the staged copy: reviewers do not read them and they are not part of the diff. The skill does not need them — the ledger is the review's memory — and the fix phase does not write them.
+`## Changelog` blocks and sections whose whole heading is `vN` (`### v2`) are left out of the staged copy: reviewers do not read them and they are not part of the diff. The skill does not need them — the ledger is the review's memory — and the fix phase does not write them. `begin.mjs` names the headings it left out in `warnings`; a heading such as `## v2 endpoint` is plan text and stays.
 
 ### Multi-file plans
 
@@ -133,7 +133,7 @@ Minutes               14    …
 
 Lines under the grid, each printed only when it has something to say:
 
-- **Open** — questions to the user that have no answer; fixes that failed the gate and are not repaired yet; fixes kept at risk by the user's decision; fixes of the last round that were changed after the verifier ran and not checked again (they leave the list once a later round has reviewed them); findings an earlier round left without a card (the next round was started with `--force`); reviewers quarantined in the last round.
+- **Open** — questions to the user that have no answer; fixes that failed the gate and are not repaired yet; fixes kept at risk by the user's decision; fixes of the last round that were changed after the verifier ran and not checked again, and the user's own edits (both leave the list once a later round has reviewed them); findings an earlier round left without a card (the next round was started with `--force`); reviewers quarantined in the last round.
 - **Most flagged places** — up to three places that had findings in two or more rounds, most rounds first. A place that leads this list for several rounds is a candidate for being rewritten rather than patched again.
 - **Advice** — one sentence restating what the scripts already decided: continue, stop, answer the open questions, rule on a failed fix, or consider re-planning (more than `replanMustFixThreshold` (3) blockers in one round). It adds no rule of its own.
 
@@ -145,12 +145,10 @@ All computed over the recorded rounds; thresholds are in `config/thresholds.json
 - **Jaccard intersection** = `|R_n ∩ R_{n-1}| / |R_n ∪ R_{n-1}|` over HIGH keys.
 - **Livelock** = `(P < livelockPIndexMax) AND (Jaccard < livelockJaccardMax) AND (MUST-FIX count not lower than in the previous round)`. ALL three required. Acted on from round 3, with at least one MUST-FIX.
 - **Novelty-stall** = `(round ≥ noveltyStallMinRound) AND (each of the last noveltyStallWindow rounds produced ≥1 HIGH key not seen in any earlier round)`. Independent of livelock.
-- **Recurring locus** = the same place carried a MUST-FIX in `recurrenceThreshold` (3) or more different rounds. Asked about when the count first reaches the threshold, then at every second repeat.
-- **Refix-stall** = in each of the last `refixStallRounds` (2) fix phases that replaced at least `refixStallMinLines` lines, at least `refixStallRatio` (50%) of the replaced lines had been written by earlier fix phases.
+- **Recurring locus** = the same place got findings to apply (MUST-FIX or, under `applyScope: "all"`, SHOULD-DEFER) in `recurrenceThreshold` (4) or more different rounds. Asked about when the count first reaches the threshold, then at every second repeat.
+- **Refix-stall** = in each of the last `refixStallRounds` (2) fix phases that replaced at least `refixStallMinLines` lines, at least `refixStallRatio` (50%) of the replaced lines had been written by earlier fix phases. The latest of them must be the fix phase of the previous round. Asked about only while there is something left to apply.
 - **Yield-stall** = `(round ≥ yieldStallMinRound) AND (the number of findings to apply has not gone down across the last yieldStallWindow rounds) AND (it is above zero)`.
 - **Max rounds** = round `maxRounds` (12) reached with findings still to apply.
-- **Trans-round escalation** = share of HIGH among MUST-FIX strictly increasing over `transRoundEscalationMinRounds` rounds → a note in the verdict.
-- **Confidence-collapse** = `confidenceCollapseRounds` (3) rounds in a row with no MUST-FIX on a plan that has had fixes applied → a note recommending a manual sanity check.
 - **Anti-overconfidence** = 4 or more findings in the round with at least `antiOverconfidencePctHigh` (60%) HIGH → a note, and a hint in the next round's context blocks.
 
 ### Verdict (first match wins)
@@ -161,14 +159,14 @@ All computed over the recorded rounds; thresholds are in `config/thresholds.json
 4. Refix-stall → ask.
 5. Yield-stall → ask (default on silence: apply this round, then stop).
 6. Max rounds → ask (same default).
-7. Cap-overflow spike → ask.
-8. Nothing to apply and no clarification:
-   - a reviewer is quarantined → ask (re-run it, or accept partial coverage);
+7. Nothing to apply and no clarification:
+   - a reviewer is quarantined → ask (run another round with all four, or accept partial coverage; on silence another round, or a stop when the same reviewer was missing in the round before as well);
    - a question to the user is still open → `fix` (the open question is the remaining work);
    - round 1 and the Artefact Verifier reported no checked claims → ask (confirm the plan is trivial, or request a deeper artefact pass);
+   - the plan was edited while the reviewers were reading it → `fix` (the edit goes through the gate and the next round);
    - otherwise → `converged`.
-9. `stopRule: "no-blockers"` and no MUST-FIX → `fix` with `finalRound`: the SHOULD-DEFER findings go through the fix phase and the gate, then the loop stops.
-10. Otherwise → `fix`. More than `replanMustFixThreshold` (3) MUST-FIX adds the re-plan advice.
+8. `stopRule: "no-blockers"` and no MUST-FIX → `fix` with `finalRound`: the SHOULD-DEFER findings go through the fix phase and the gate, then the loop stops.
+9. Otherwise → `fix`. More than `replanMustFixThreshold` (3) MUST-FIX adds the re-plan advice.
 
 "Findings to apply" are MUST-FIX and, under `applyScope: "all"`, SHOULD-DEFER. With `applyScope: "must-fix"` SHOULD-DEFER findings are reported and left alone.
 
@@ -176,7 +174,7 @@ The default stop rule is `no-findings`: the loop ends at the first round that le
 
 ### Gate-merge priority (when a guard and clarifications both need the user)
 
-One AskUserQuestion call per round, at most 4 questions: the guard question (`verdict.reason`) first, then clarifications in the order reported. Clarifications that do not fit get `needs-user` cards and are asked in the next round.
+The guard question (`verdict.reason`) comes first, then clarifications in the order reported, at most 4 questions per AskUserQuestion call. What the user leaves unanswered gets a `needs-user` card and may be answered in any later round.
 
 ### Cap-overflow handling
 
@@ -186,4 +184,4 @@ Items exceeding the cap are moved to SHOULD-DEFER with `isCapOverflow: true`. Ca
 - Physically live in the SHOULD-DEFER bucket (not MUST-FIX).
 - Are STILL counted as MUST-FIX everywhere — counts, keys, livelock, novelty-stall, recurrence.
 
-`record.mjs` names the affected reviewers in `capOverflowAgents` and in `warnings`. If any agent has cap-overflow ≥ `capOverflowMustFixThreshold` (3) while the visible MUST-FIX bucket is empty, the verdict asks the user instead of reporting a clean round.
+`record.mjs` names the affected reviewers in `capOverflowAgents` and in `warnings`. It never answers `converged` for a round with overflow: the overflow findings go through the fix phase like any other.

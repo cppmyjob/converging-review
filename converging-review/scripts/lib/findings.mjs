@@ -243,6 +243,8 @@ export function applyCaps(findings, caps) {
 /**
  * A finding that reopens a settled fix must prove the fix wrong: HIGH confidence and evidence.
  * Anything weaker is an opinion about text that was already decided, and is set aside.
+ * A fix the previous round closed without a verifier's check is not settled yet: the reviewers of
+ * this round are asked to check it, so what they find about it counts like any other finding.
  */
 export function applyReopenRule(finding, fixes) {
   if (!finding.reopens) return;
@@ -253,7 +255,8 @@ export function applyReopenRule(finding, fixes) {
     return;
   }
   finding.reopens = target.id;
-  if (finding.confidence !== 'HIGH' || finding.evidence.length === 0) {
+  const unchecked = target.unverified && target.round === finding.round - 1;
+  if (!unchecked && (finding.confidence !== 'HIGH' || finding.evidence.length === 0)) {
     finding.preFilterBucket = finding.bucket;
     finding.bucket = 'REJECTED-RELITIGATION';
   }
@@ -277,6 +280,19 @@ export function isActionable(finding, thresholds) {
 export function needsCard(finding, thresholds) {
   return isActionable(finding, thresholds) || isClarification(finding);
 }
+
+/** The chain of fixes a card continues: earlier cards first, the card itself last. One id: it patches text no fix wrote. */
+export function patchChain(card, fixes) {
+  const parents = [].concat(card.amends || [], card.reopens || []).map(id => fixes.find(fix => fix.id === id)).filter(fix => fix && fix.disposition === 'applied' && fix !== card);
+  const longest = parents.map(parent => patchChain(parent, fixes)).sort((p, q) => q.length - p.length)[0] || [];
+  return [...longest, card.id];
+}
+
+/** A card whose question the user has neither answered nor ruled on. It outlives its round: the answer may come in any later one. */
+export const isOpenQuestion = fix => fix.disposition === 'needs-user' && !fix.answered && !fix.userDecision;
+
+/** An edit the user made while the round was open: it answers no finding, and neither the verifier nor a reviewer has seen it. */
+export const isUsersEdit = fix => fix.disposition === 'applied' && (fix.findings || []).length === 0 && !fix.answers;
 
 /**
  * Convergence keys of a finding: one per (locus, test). Without a resolved locus the key falls

@@ -10,12 +10,12 @@
 // must be dispatched again (the JSON names them and says why).
 
 import { existsSync, readFileSync } from 'node:fs';
-import { applyCaps, applyReopenRule, groupForFix, isClarification, needsCard, normalizeFinding, parseReviewOutput } from './lib/findings.mjs';
+import { applyCaps, applyReopenRule, groupForFix, isClarification, needsCard, normalizeFinding, parseReviewOutput, patchChain } from './lib/findings.mjs';
 import { computeMetrics, computeVerdict, roundCounts } from './lib/metrics.mjs';
-import { buildIndex, loadSnapshot } from './lib/plan.mjs';
+import { buildIndex, currentText, loadSnapshot } from './lib/plan.mjs';
 import { progressMarkdown } from './lib/progress.mjs';
 import { REVIEWERS, paths, requireState, resolveStateRoot, saveState } from './lib/store.mjs';
-import { CliError, loadThresholds, parseArgs, runCli } from './lib/util.mjs';
+import { CliError, loadThresholds, parseArgs, runCli, sha } from './lib/util.mjs';
 
 const HELP = `Usage: node record.mjs <plan-id> [--quarantine <agent>[,<agent>]]
 Records the round opened by begin.mjs from the saved reviewer outputs and prints the verdict.`;
@@ -94,6 +94,9 @@ runCli(() => {
       findings.push(finding);
     });
   }
+  for (const finding of findings.filter(entry => entry.bucket === 'REJECTED-RELITIGATION')) {
+    warnings.push(`${finding.uid} would reopen ${finding.reopens} without HIGH confidence and evidence; it was set aside: ${clip(finding.claim || finding.section, 200)}`);
+  }
   const capOverflowAgents = applyCaps(findings, thresholds.perAgentCaps);
   for (const entry of capOverflowAgents) {
     warnings.push(`${entry.agent}: ${entry.count} MUST-FIX finding(s) over the cap were moved to SHOULD-DEFER; they still count as blockers`);
@@ -116,6 +119,11 @@ runCli(() => {
 
   const metrics = computeMetrics(state, thresholds);
   const verdict = computeVerdict(state, metrics, thresholds);
+  // The reviewers read a stored copy. Text written since then has been read by nobody, so the plan is not ready.
+  if (verdict.decision === 'converged' && sha(currentText(state)) !== record.revisionHash) {
+    verdict.decision = 'fix';
+    verdict.message = `No findings, but the plan was edited while the reviewers were reading it, and nobody has reviewed that edit. Run gate.mjs begin ${planId}: it names the places. Record the edit, then run the next round.`;
+  }
   record.verdict = { decision: verdict.decision, reason: verdict.reason ?? null };
   if (verdict.finalRound) record.finalRound = true;
   if (verdict.decision === 'converged') {
@@ -126,6 +134,12 @@ runCli(() => {
 
   const toCard = findings.filter(finding => needsCard(finding, thresholds));
   const groups = groupForFix(toCard);
+  // A place whose last fix was already a fix of a fix: the next patch of that text has to rewrite it.
+  for (const group of groups) {
+    const chains = state.fixes.filter(fix => fix.disposition === 'applied' && (fix.loci || []).some(locus => group.loci.includes(locus))).map(fix => patchChain(fix, state.fixes));
+    const longest = chains.sort((p, q) => q.length - p.length)[0] || [];
+    if (longest.length >= thresholds.patchChainMax) group.chain = longest;
+  }
   const groupOf = new Map(groups.flatMap(group => group.findings.map(uid => [uid, group.group])));
   const next = {
     converged: 'Present the result to the user. Nothing is left to apply.',
@@ -170,6 +184,7 @@ runCli(() => {
       options: finding.options,
       recommended: finding.recommended,
       default: finding.default,
+      ...(finding.evidence.length > 0 ? { evidence: finding.evidence } : {}),
     })),
     fixPlan: { groups },
     capOverflowAgents,
