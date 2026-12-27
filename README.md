@@ -12,6 +12,8 @@ The speech bubbles in the picture sum up findings of [a real review](#a-real-rev
 
 **[Quick start](#quick-start)** · [A real review](#a-real-review) · [Why not just ask for a review?](#why-not-just-ask-for-a-review) · [How it works](#how-it-works) · [When to use it](#when-to-use-it) · [Settings and details](#settings-and-details)
 
+On my blog: [why I check big plans](https://nomagic.dev/posts/converging-review/), [the workflow this skill is part of](https://nomagic.dev/posts/agent-workflow/), and [what that workflow changed, in numbers](https://nomagic.dev/posts/did-ai-make-us-faster/).
+
 ## Quick start
 
 You need git, Claude Code and Node.js 18 or newer. There are no packages to install.
