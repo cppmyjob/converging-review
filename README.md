@@ -345,7 +345,7 @@ The skill and its agents run on your session's model and at your session's effor
 **Plugin.** These commands are for your shell, not for the Claude Code prompt:
 
 - **Update:** `claude plugin update nm@converging-review`, then restart Claude Code. New versions do not come by themselves, unless you turn on auto-update for `converging-review` on the Marketplaces tab of `/plugin`. `claude plugin list` shows the version you have.
-- **One project:** when Claude Code asks where to install, choose `in this repo only`. If it does not ask, run `claude plugin install nm --marketplace cppmyjob/converging-review --scope local` in the project folder.
+- **One project:** when Claude Code asks where to install, choose `in this repo only`. If it does not ask, run `claude plugin install nm --marketplace cppmyjob/converging-review --scope local` in the project folder (this needs Claude Code 2.1.292 or newer).
 - **Uninstall:** `claude plugin uninstall nm@converging-review`, then `claude plugin marketplace remove converging-review`.
 - **From copied files to the plugin:** delete the copied files as described below, then install the plugin. A review in progress goes on where it was.
 
