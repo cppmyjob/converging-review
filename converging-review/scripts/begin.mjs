@@ -17,7 +17,7 @@ import { changedLoci } from './lib/changes.mjs';
 import { dispatchPrompt, reviewerContext } from './lib/context.mjs';
 import { isHigh, needsCard } from './lib/findings.mjs';
 import { assemble, buildIndex, collectSources, currentSources, derivePlanId, hasContextSection, loadSnapshot, saveSnapshot } from './lib/plan.mjs';
-import { AGENT_TYPES, REVIEWERS, lastRound, loadState, newState, paths, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
+import { REVIEWERS, agentType, lastRound, loadState, newState, paths, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, runCli, sha, writeFileAtomic } from './lib/util.mjs';
 import { existsSync, renameSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -155,7 +155,7 @@ runCli(() => {
       })
     );
     reviewers[agent] = {
-      agentType: AGENT_TYPES[agent],
+      agentType: agentType(agent),
       prompt: dispatchPrompt(agent, round, contextFile, planFile, staged.lines.length),
       saveOutputTo: paths.output(root, planId, round, agent),
     };

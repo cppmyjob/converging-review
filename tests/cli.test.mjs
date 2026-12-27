@@ -114,7 +114,8 @@ test('a review runs from the first round to convergence', async t => {
     // The staged copy lives in the state folder: the reviewer is told where the real files are.
     assert.ok(context.includes(`**Project folder**: ${work}\n`), context.split('\n').find(line => line.includes('Project folder')));
     assert.ok(context.includes(`**Plan source files**: ${planDir} — proposal.md, design.md, tasks.md`));
-    assert.equal(begin.reviewers.av.agentType, 'cr-artefact-verifier');
+    // The repository is laid out as the plugin. Copied files are covered by install.test.mjs.
+    assert.equal(begin.reviewers.av.agentType, 'nm:cr-artefact-verifier');
     assert.ok(begin.reviewers.lc.prompt.includes(begin.planFile));
   });
 
@@ -209,7 +210,8 @@ test('a review runs from the first round to convergence', async t => {
     assert.equal(gate.next, 'dispatch');
     assert.deepEqual(gate.blocking, []);
     assert.deepEqual(gate.cardsToVerify, ['F-1', 'F-2']);
-    assert.equal(gate.verifier.agentType, 'cr-fix-verifier');
+    assert.equal(gate.verifier.agentType, 'nm:cr-fix-verifier');
+    assert.match(gate.message, /Dispatch ONE nm:cr-fix-verifier agent/);
     assert.deepEqual(gate.stats, { hunks: 2, addedLines: 2, replacedLines: 2, refixLines: 0 });
     const context = readFileSync(join(begin.stateDir, 'gate.r1.1.md'), 'utf-8');
     assert.match(context, /### F-1 — applied — findings r1\.AV-1/);

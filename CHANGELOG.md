@@ -1,6 +1,21 @@
 # Changelog
 
-The version of an installed copy is in the first lines of its `SKILL.md`, under `metadata`.
+`claude plugin list` shows the version of an installed plugin. The version of a copy is in the first lines of its `SKILL.md`, under `metadata`.
+
+## 2.2.0 (2026-12-27)
+
+One command to install.
+
+**New**
+
+- The skill is now also a Claude Code plugin: `/plugin install nm --marketplace cppmyjob/converging-review`. `nm` is the name of the plugin; the command is still `/converging-review`, and Claude Code writes it out as `/nm:converging-review`. The review itself has not changed.
+- The [README](README.md#settings-and-details) says what is different for a plugin: updating, uninstalling, permissions, the model, and keeping Claude from starting the skill on its own.
+
+**Changed**
+
+- The scripts tell Claude the names of the review agents, because Claude Code puts the plugin's name in front of them. Copied files keep the names they had.
+
+Copying the files works as before. To change to the plugin, delete the copied files first: with both installed, `/converging-review` starts the copied skill.
 
 ## 2.1.0 (2026-12-23)
 

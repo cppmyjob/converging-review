@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="assets/hero.svg" width="100%" alt="Four reviewers question a worried plan that stands on their desk under a lamp. Bureaucrat: onError doesn't exist. Lawyer: Three tries here, five tries there. Debugger: So the form stays locked. Again. On-call: And reset() wipes the file. Below them: round 1, 10 findings; round 2, 2 findings; round 3, 0 findings.">
-</p>
+![Four reviewers question a worried plan that stands on their desk under a lamp. Bureaucrat: onError doesn't exist. Lawyer: Three tries here, five tries there. Debugger: So the form stays locked. Again. On-call: And reset() wipes the file. Below them: round 1, 10 findings; round 2, 2 findings; round 3, 0 findings.](assets/hero.svg)
 
 # Converging Review
 
@@ -16,7 +14,18 @@ On my blog: [why I check big plans](https://nomagic.dev/posts/converging-review/
 
 ## Quick start
 
-You need git, Claude Code and Node.js 18 or newer. There are no packages to install.
+You need git, Node.js 18 or newer and Claude Code 2.1.275 or newer. In Claude Code, type:
+
+```
+/plugin install nm --marketplace cppmyjob/converging-review
+```
+
+If Claude Code asks whether to add the marketplace, which is this repository, press `y`. If it asks where to install, `Install for you` means all your projects. `nm` is the name of the plugin.
+
+<details>
+<summary>Or copy the files yourself</summary>
+
+This is the way if your Claude Code is older, or if you want to change the skill or its agents. Use one way or the other: with both, `/converging-review` starts the copied skill.
 
 ```bash
 git clone https://github.com/cppmyjob/converging-review.git
@@ -26,8 +35,7 @@ cp -r converging-review ~/.claude/skills/
 cp converging-review/agents/cr-*.md ~/.claude/agents/
 ```
 
-<details>
-<summary>The same for Windows PowerShell</summary>
+The same for Windows PowerShell:
 
 ```powershell
 git clone https://github.com/cppmyjob/converging-review.git
@@ -39,7 +47,7 @@ Copy-Item -Force converging-review/agents/cr-*.md ~/.claude/agents/
 
 </details>
 
-To check, type `/` in Claude Code and look for `converging-review`. If one of the five agents is missing, the skill says so and stops.
+To check, type `/conv` in Claude Code: the menu offers `converging-review`. Once you start it, the plugin's command reads `/nm:converging-review`; that is the same command. If one of the five agents is missing, the skill says so and stops.
 
 Let Claude write a plan in plan mode. When it asks you to approve the plan, press `Esc` and type:
 
@@ -264,7 +272,15 @@ The model then keeps the score itself, so the counting is only as good as its at
 <details>
 <summary><b>Keep Claude from starting it on its own</b></summary>
 
-Claude may start this skill by itself when it has a big plan ready. It then runs one round and asks before it goes on. If you want to be the only one who starts it, open `/skills`, highlight `converging-review` and press `Space` until it says `user-only`.
+Claude may start this skill by itself when it has a big plan ready. It then runs one round and asks before it goes on. If you want to be the only one who starts it:
+
+- **Plugin:** put this into `~/.claude/settings.json`. The command still works when you type it.
+
+  ```json
+  { "permissions": { "deny": ["Skill(nm:converging-review)"] } }
+  ```
+
+- **Copied files:** open `/skills`, highlight `converging-review` and press `Space` until it says `user-only`. For a plugin this menu changes nothing.
 
 </details>
 
@@ -279,7 +295,7 @@ Three switches in [`config/thresholds.json`](converging-review/config/thresholds
 | `applyScope` | `all`: fix `SHOULD-DEFER` findings too | `must-fix`: only report them |
 | `gateMaxIterations` | `1`: fixes are checked once per round. One that fails is repaired, and the next round looks at it first | `2`: the repair is checked as well, for about the price of the first check. A fix that fails twice goes to you |
 
-The limits of the stop rules are in the same file. To change single values for one project without touching the installed skill, point the environment variable `CR_THRESHOLDS` at a JSON file such as `{"gateMaxIterations": 2}`.
+The limits of the stop rules are in the same file. To change single values without touching the installed skill, point the environment variable `CR_THRESHOLDS` at a JSON file such as `{"gateMaxIterations": 2}`: under `env` in the project's `.claude/settings.json` for one project, in `~/.claude/settings.json` for all. With the plugin, always do it this way: every update brings its own copy of `thresholds.json`.
 
 </details>
 
@@ -300,30 +316,46 @@ To be asked neither about the notes nor about the scripts, put this into `~/.cla
   "env": { "CR_STATE_DIR": ".converging-review" },
   "permissions": {
     "allow": [
-      "Bash(node /home/you/.claude/skills/converging-review/scripts/*)",
+      "Bash(node /home/you/.claude/plugins/cache/converging-review/nm/*/converging-review/scripts/*)",
       "Edit(.converging-review/**)"
     ]
   }
 }
 ```
 
+This is the path of the plugin; the first `*` stands for its version, so the rule outlives an update. If you copied the files, the line is `"Bash(node /home/you/.claude/skills/converging-review/scripts/*)"`.
+
 </details>
 
 <details>
 <summary><b>Model and effort</b></summary>
 
-The skill and its agents run on your session's model and at your session's effort. Nothing is pinned. To pin the agents, replace `model: inherit` with, for example, `model: opus` in `~/.claude/agents/cr-*.md`.
+The skill and its agents run on your session's model and at your session's effort. Nothing is pinned.
+
+- **Copied files:** to pin the agents, replace `model: inherit` with, for example, `model: opus` in `~/.claude/agents/cr-*.md`.
+- **Plugin:** an update would undo such a change. What you can set is one model for all subagents, not only for these five: `"CLAUDE_CODE_SUBAGENT_MODEL": "opus"` and `"CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"` under `env` in `~/.claude/settings.json`. To pin only these five, copy the files instead.
 
 </details>
 
 <details>
 <summary><b>Update, install for one project, uninstall</b></summary>
 
-- **Update:** run `git pull` in the cloned folder, then the last three install commands again. Always copy both parts, because the agents and the scripts belong together. [CHANGELOG.md](CHANGELOG.md) says what is new; the version you have installed is in the first lines of `~/.claude/skills/converging-review/SKILL.md`.
+[CHANGELOG.md](CHANGELOG.md) says what is new. The current version was tested with Claude Code 2.1.358.
+
+**Plugin.** These commands are for your shell, not for the Claude Code prompt:
+
+- **Update:** `claude plugin update nm@converging-review`, then restart Claude Code. New versions do not come by themselves, unless you turn on auto-update for `converging-review` on the Marketplaces tab of `/plugin`. `claude plugin list` shows the version you have.
+- **One project:** when Claude Code asks where to install, choose `in this repo only`. If it does not ask, run `claude plugin install nm --marketplace cppmyjob/converging-review --scope local` in the project folder.
+- **Uninstall:** `claude plugin uninstall nm@converging-review`, then `claude plugin marketplace remove converging-review`.
+- **From copied files to the plugin:** delete the copied files as described below, then install the plugin. A review in progress goes on where it was.
+
+**Copied files**
+
+- **Update:** run `git pull` in the cloned folder, then the last three install commands again. Always copy both parts, because the agents and the scripts belong together. The version you have is in the first lines of `~/.claude/skills/converging-review/SKILL.md`.
 - **One project:** use `.claude/skills/` and `.claude/agents/` inside the project instead of `~/.claude/`.
 - **Uninstall:** delete `~/.claude/skills/converging-review` and the five `~/.claude/agents/cr-*.md` files.
 
-Claude Code picks up new files within seconds. If it does not see the agents, restart it. The current version was tested with Claude Code 2.1.357.
+Claude Code picks up copied files within seconds. If it does not see the agents, restart it.
 
 </details>
 
@@ -331,6 +363,7 @@ Claude Code picks up new files within seconds. If it does not see the agents, re
 <summary><b>What is in this repository</b></summary>
 
 ```
+.claude-plugin/               what makes this repository installable as a plugin
 converging-review.md          the method as a single prompt
 converging-review/            the skill
 ├── SKILL.md                  what Claude does in a round, step by step
@@ -339,7 +372,7 @@ converging-review/            the skill
 ├── config/thresholds.json    switches and limits
 ├── references/               the rules in detail
 └── examples.md               good and bad findings, a fix, a caught mistake
-tests/                        tests of the scripts, and of the docs against the scripts
+tests/                        tests of the scripts, of both ways to install, and of the docs against the scripts
 ```
 
 Good places to start reading: [SKILL.md](converging-review/SKILL.md), [what findings look like](converging-review/examples.md), [how fixes are made and checked](converging-review/references/fix-phase.md), [what counts as a blocker](converging-review/references/confidence-rubric.md).

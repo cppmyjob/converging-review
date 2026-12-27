@@ -6,7 +6,7 @@ argument-hint: "[plan file(s) | directory | inline-plan-text | empty for auto-de
 allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/*) Read Glob Grep WebSearch WebFetch Agent AskUserQuestion
 license: MIT
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Converging Review
@@ -52,17 +52,23 @@ The JSON gives `planId`, `round`, `stateDir`, `sourceRoot`, `sourceFiles`, and f
 In a SINGLE message, four Agent calls, each with the `agentType` and the `prompt` from Step 1, verbatim:
 
 ```
-Agent(subagent_type: "cr-artefact-verifier",    prompt: <reviewers.av.prompt>)
-Agent(subagent_type: "cr-logic-contradictions", prompt: <reviewers.lc.prompt>)
-Agent(subagent_type: "cr-completeness",         prompt: <reviewers.cm.prompt>)
-Agent(subagent_type: "cr-pre-mortem",           prompt: <reviewers.pm.prompt>)
+Agent(subagent_type: <reviewers.av.agentType>, prompt: <reviewers.av.prompt>)   # cr-artefact-verifier
+Agent(subagent_type: <reviewers.lc.agentType>, prompt: <reviewers.lc.prompt>)   # cr-logic-contradictions
+Agent(subagent_type: <reviewers.cm.agentType>, prompt: <reviewers.cm.prompt>)   # cr-completeness
+Agent(subagent_type: <reviewers.pm.agentType>, prompt: <reviewers.pm.prompt>)   # cr-pre-mortem
 ```
+
+Take `agentType` as the script gives it. Installed as a plugin, the agents carry the plugin's name in front (`nm:cr-completeness`); copied by hand, they do not (`cr-completeness`). When both are on offer, they may differ in version: the one the script names is the one that fits the scripts.
 
 The prompt is short on purpose: the context block and the plan are files the reviewer reads itself. Do not paste the plan into the prompt.
 
 If the Agent tool takes `run_in_background`, pass `false`, here and for the verifier of Step 6: the answers then come back in the same turn, and the scripts stay pre-approved until the review is over. Otherwise the reviewers run in the background. Wait until all four have answered before Step 3: `record.mjs` cannot tell a reviewer that is still working from one whose output is missing.
 
-If the Agent tool does not accept `subagent_type: "cr-..."`, stop: another agent type in their place would review without the role and the output contract. Tell the user:
+If the Agent tool does not accept the `agentType` it was given, stop: another agent type in their place would review without the role and the output contract. Tell the user, when the name begins with `nm:`:
+
+> "The review agents of the plugin `nm` are not loaded. Run `/reload-plugins` and start the review again. If that does not help, restart Claude Code, then look at the Errors tab of `/plugin`. No review results were recorded."
+
+and when it does not:
 
 > "The cr-* review agents are not loaded. Check that the five `cr-*.md` files are in `~/.claude/agents/` or in the project's `.claude/agents/`, and re-run /converging-review: Claude Code picks up new agent files within seconds. If it still does not see them, restart it. If it still fails, run `claude --agent cr-artefact-verifier` to check that the agent file parses. No review results were recorded."
 
@@ -183,7 +189,7 @@ node ${CLAUDE_SKILL_DIR}/scripts/gate.mjs begin <plan-id>
 | `next` | What you do |
 |---|---|
 | `resolve-blocking` | A deterministic check failed (`blocking`): a finding without a card, an edit no card accounts for, a card that changed nothing, text of an earlier fix re-edited without `amends` / `reopens`. Remove the cause — add the place to the card, undo your own stray edit, declare the amend — and run `gate.mjs begin` again. Never undo an edit the user made: record it as an `applied` card with `"userDecision": "the user's own edit"` and no `findings`. The verifier is not dispatched yet. |
-| `dispatch` | Dispatch ONE agent: `Agent(subagent_type: "cr-fix-verifier", prompt: <verifier.prompt>)`. Save its final JSON block to `verifier.saveOutputTo`. Then `node ${CLAUDE_SKILL_DIR}/scripts/gate.mjs record <plan-id>`. |
+| `dispatch` | Dispatch ONE agent: `Agent(subagent_type: <verifier.agentType>, prompt: <verifier.prompt>)`, the `cr-fix-verifier`. Save its final JSON block to `verifier.saveOutputTo`. Then `node ${CLAUDE_SKILL_DIR}/scripts/gate.mjs record <plan-id>`. |
 | `ask-user` | Questions to the user are open, from this round or an earlier one. Ask them; record each answer with `fix.mjs update` (`"answered": true, "answer": "..."`). When the answer leads to an edit: a question of this round — turn its card into `applied`; a question of an earlier round — record the answer, then add an `applied` card with `"answers": "F-3"` in place of `findings`. Run `gate.mjs begin` again. If the user does not answer, do not ask in a circle: when this round applied something, go to Step 1, the answer can be recorded in a later round; when it applied nothing, go to Step 7 and say which question the review waits for. |
 | `next-round` | The fixes passed. Go to Step 1 with `--id <plan-id>`. |
 | `converged` | Nothing changed, or this was the final round. Stop: the plan is ready. |

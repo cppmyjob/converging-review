@@ -15,13 +15,25 @@ import { CliError, readJson, upper, writeFileAtomic } from './util.mjs';
 
 export const SCHEMA = 2;
 export const REVIEWERS = ['av', 'lc', 'cm', 'pm'];
-export const AGENT_TYPES = {
+/** The agents' own names: the files in agents/ and the `name` field inside them. */
+export const AGENT_NAMES = {
   av: 'cr-artefact-verifier',
   lc: 'cr-logic-contradictions',
   cm: 'cr-completeness',
   pm: 'cr-pre-mortem',
   gate: 'cr-fix-verifier',
 };
+
+/**
+ * The name the Agent tool knows an agent by. Claude Code puts the plugin's name in front of every
+ * agent that comes from a plugin; agents copied into an agents folder keep their own names.
+ * In a plugin the manifest lies next to the skill folder. The path is taken as the script was
+ * called, with links left alone: a skill folder linked from a clone is not a plugin.
+ */
+export function agentType(agent, script = process.argv[1]) {
+  const manifest = join(dirname(resolve(script)), '..', '..', '.claude-plugin', 'plugin.json');
+  return existsSync(manifest) ? `${readJson(manifest).name}:${AGENT_NAMES[agent]}` : AGENT_NAMES[agent];
+}
 
 const samePath = (p, q) => (process.platform === 'win32' ? p.toLowerCase() === q.toLowerCase() : p === q);
 

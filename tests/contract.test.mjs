@@ -15,7 +15,7 @@ import {
   parseReviewOutput,
 } from '../converging-review/scripts/lib/findings.mjs';
 import { PROGRESS_ROWS } from '../converging-review/scripts/lib/progress.mjs';
-import { AGENT_TYPES, REVIEWERS } from '../converging-review/scripts/lib/store.mjs';
+import { AGENT_NAMES, REVIEWERS } from '../converging-review/scripts/lib/store.mjs';
 import { loadThresholds } from '../converging-review/scripts/lib/util.mjs';
 
 const SKILL = join(dirname(fileURLToPath(import.meta.url)), '..', 'converging-review');
@@ -66,27 +66,27 @@ function assertGateExample(text, label) {
 
 test('reviewer agent files: the output example is what the parser accepts', () => {
   for (const agent of REVIEWERS) {
-    const file = `${AGENT_TYPES[agent]}.md`;
+    const file = `${AGENT_NAMES[agent]}.md`;
     const text = read('agents', file);
-    assert.match(text, new RegExp(`^name: ${AGENT_TYPES[agent]}$`, 'm'), file);
+    assert.match(text, new RegExp(`^name: ${AGENT_NAMES[agent]}$`, 'm'), file);
     assertReviewExample(text.slice(text.indexOf('## Output contract')), file, REVIEWER_NAMES[agent]);
   }
 });
 
 test('reviewer agent files share one set of rules, word for word', () => {
   const shared = agent => {
-    const text = read('agents', `${AGENT_TYPES[agent]}.md`);
+    const text = read('agents', `${AGENT_NAMES[agent]}.md`);
     const start = text.indexOf('## Environment constraints');
     const end = text.indexOf('## Output contract');
     assert.ok(start !== -1 && end > start, agent);
     return text.slice(start, end);
   };
   const reference = shared('av');
-  for (const agent of REVIEWERS.slice(1)) assert.equal(shared(agent), reference, `${AGENT_TYPES[agent]}.md drifted from cr-artefact-verifier.md`);
+  for (const agent of REVIEWERS.slice(1)) assert.equal(shared(agent), reference, `${AGENT_NAMES[agent]}.md drifted from cr-artefact-verifier.md`);
 });
 
 test('the reviewers name the place to be changed first: the guard against repeated places relies on it', () => {
-  for (const agent of REVIEWERS) assert.match(read('agents', `${AGENT_TYPES[agent]}.md`), /lists both, the one to be changed first\./);
+  for (const agent of REVIEWERS) assert.match(read('agents', `${AGENT_NAMES[agent]}.md`), /lists both, the one to be changed first\./);
   assert.match(read('references', 'output-format.md'), /several when the finding spans places, the one to be changed first/);
 });
 
@@ -98,9 +98,9 @@ test('the skill pre-approves its own scripts, reading and the reviewers, and not
 });
 
 test('the fix verifier and the gate agree on the verdict format', () => {
-  const text = read('agents', `${AGENT_TYPES.gate}.md`);
-  assert.match(text, new RegExp(`^name: ${AGENT_TYPES.gate}$`, 'm'));
-  assertGateExample(text.slice(text.indexOf('## Output contract')), `${AGENT_TYPES.gate}.md`);
+  const text = read('agents', `${AGENT_NAMES.gate}.md`);
+  assert.match(text, new RegExp(`^name: ${AGENT_NAMES.gate}$`, 'm'));
+  assertGateExample(text.slice(text.indexOf('## Output contract')), `${AGENT_NAMES.gate}.md`);
 });
 
 test('reference docs show the same formats', () => {
@@ -116,12 +116,16 @@ test('SKILL.md names scripts and agents that exist, and every script is document
   for (const match of skill.matchAll(/scripts\/([a-z-]+\.mjs)/g)) {
     assert.ok(scripts.includes(match[1]), `SKILL.md mentions scripts/${match[1]}, which does not exist`);
   }
-  for (const type of Object.values(AGENT_TYPES)) {
-    assert.ok(skill.includes(`"${type}"`), `SKILL.md never dispatches ${type}`);
-    assert.ok(existsSync(join(SKILL, 'agents', `${type}.md`)), `agents/${type}.md is missing`);
+  for (const [agent, name] of Object.entries(AGENT_NAMES)) {
+    const source = agent === 'gate' ? 'verifier' : `reviewers.${agent}`;
+    const line = skill.split('\n').find(entry => entry.includes(`Agent(subagent_type: <${source}.agentType>, prompt: <${source}.prompt>)`));
+    assert.ok(line?.includes(name), `SKILL.md never dispatches ${name} by the name the script gives`);
+    assert.ok(existsSync(join(SKILL, 'agents', `${name}.md`)), `agents/${name}.md is missing`);
   }
+  // A name written out would be wrong in one of the two ways to install.
+  assert.doesNotMatch(skill, /subagent_type: "/);
   const agentFiles = readdirSync(join(SKILL, 'agents')).map(name => name.replace(/\.md$/, '')).sort();
-  assert.deepEqual(agentFiles, Object.values(AGENT_TYPES).sort());
+  assert.deepEqual(agentFiles, Object.values(AGENT_NAMES).sort());
   for (const match of skill.matchAll(/\]\((references\/[a-z-]+\.md|examples\.md)\)/g)) {
     assert.ok(existsSync(join(SKILL, match[1])), `SKILL.md links to ${match[1]}, which does not exist`);
   }
@@ -198,11 +202,14 @@ test('the progress report is documented line by line, and SKILL.md has it shown'
   }
 });
 
-test('the version in SKILL.md is the newest entry of the changelog', () => {
+test('SKILL.md, the plugin and the newest entry of the changelog name one version', () => {
   const version = /^metadata:\n {2}version: "(\d+\.\d+\.\d+)"$/m.exec(read('SKILL.md'))?.[1];
   assert.ok(version, 'SKILL.md names no version under metadata');
   const newest = /^## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)$/m.exec(read('..', 'CHANGELOG.md'))?.[1];
   assert.equal(newest, version, `the newest entry of CHANGELOG.md is ${newest}, SKILL.md says ${version}`);
+  // Claude Code offers an update only when the plugin's version has changed.
+  const plugin = JSON.parse(read('..', '.claude-plugin', 'plugin.json')).version;
+  assert.equal(plugin, version, `plugin.json says ${plugin}, SKILL.md says ${version}`);
 });
 
 test('the README and the changelog link only to files and headings that exist', () => {

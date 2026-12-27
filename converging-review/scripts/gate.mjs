@@ -24,7 +24,7 @@ import { provenance } from './lib/diff.mjs';
 import { GATE_MARKER, extractMarkedJson, isOpenQuestion, isUsersEdit, needsCard, patchChain } from './lib/findings.mjs';
 import { assemble, buildIndex, currentSources, currentText, loadSnapshot, saveSnapshot } from './lib/plan.mjs';
 import { progressMarkdown } from './lib/progress.mjs';
-import { AGENT_TYPES, lastRound, paths, requireState, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
+import { agentType, lastRound, paths, requireState, resolveProjectRoot, resolveStateRoot, saveState } from './lib/store.mjs';
 import { CliError, loadThresholds, parseArgs, runCli, upper, writeFileAtomic } from './lib/util.mjs';
 
 const HELP = `Usage:
@@ -352,12 +352,12 @@ runCli(() => {
       ...base,
       next: 'dispatch',
       verifier: {
-        agentType: AGENT_TYPES.gate,
+        agentType: agentType('gate'),
         prompt: `Converging Review fix gate, round ${n}, iteration ${iteration}. Your context block (the cards to verify, their diffs, the output contract) is in ${contextFile}. Read ALL of it, verify every card against the diff and the real artefacts, and end with the JSON marker block it specifies.`,
         saveOutputTo: outputFile,
       },
       cardsToVerify: toVerify.map(card => card.id),
-      message: `Dispatch ONE ${AGENT_TYPES.gate} agent with this prompt, save its final JSON block to saveOutputTo, then run: node gate.mjs record ${planId}`,
+      message: `Dispatch ONE ${agentType('gate')} agent with this prompt, save its final JSON block to saveOutputTo, then run: node gate.mjs record ${planId}`,
     };
   }
 

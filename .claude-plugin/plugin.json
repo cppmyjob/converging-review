@@ -1,0 +1,19 @@
+{
+  "name": "nm",
+  "displayName": "Converging Review",
+  "version": "2.2.0",
+  "description": "Four reviewers pick your plan apart before you build it, the plan is fixed, a fifth agent checks the fixes, and rounds repeat until one leaves nothing to fix.",
+  "author": { "name": "cppmyjob" },
+  "homepage": "https://github.com/cppmyjob/converging-review#readme",
+  "repository": "https://github.com/cppmyjob/converging-review",
+  "license": "MIT",
+  "keywords": ["plan", "review", "subagents", "design", "spec"],
+  "skills": "./converging-review",
+  "agents": [
+    "./converging-review/agents/cr-artefact-verifier.md",
+    "./converging-review/agents/cr-logic-contradictions.md",
+    "./converging-review/agents/cr-completeness.md",
+    "./converging-review/agents/cr-pre-mortem.md",
+    "./converging-review/agents/cr-fix-verifier.md"
+  ]
+}

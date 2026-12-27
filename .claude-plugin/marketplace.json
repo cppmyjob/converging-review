@@ -1,0 +1,12 @@
+{
+  "name": "converging-review",
+  "owner": { "name": "cppmyjob" },
+  "description": "Converging Review, a Claude Code plugin that reviews a plan until nothing is left to fix",
+  "plugins": [
+    {
+      "name": "nm",
+      "source": "./",
+      "description": "Four reviewers pick your plan apart before you build it, the plan is fixed, and rounds repeat until one leaves nothing to fix"
+    }
+  ]
+}
