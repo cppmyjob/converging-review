@@ -4,11 +4,13 @@
 
 **A [Claude Code](https://code.claude.com/docs) skill that picks your plan apart before you build it, fixes it, and repeats until a round leaves nothing to fix.**
 
-Four reviewers read the plan at the same time, each looking for a different kind of mistake. Every finding is checked against the plan and your code, the plan is fixed, and another agent checks the fixes. That is one round. The review ends when a round leaves nothing to fix. If the rounds start going in circles, it stops and asks you.
+From my experience: after 88 runs on real plans, the first round never came up empty, and in 62 of them it found a mistake that the skill considers serious. ([Where the numbers come from](https://nomagic.dev/posts/converging-review/), as of December 24, 2026.)
+
+This is an adversarial review of the plan: four reviewers read it at the same time, each looking for a different kind of mistake. Every finding is checked against the plan and your code, the plan is fixed, and another agent checks the fixes. That is one round. The review ends when a round leaves nothing to fix. If the rounds start going in circles, it stops and asks you.
 
 The speech bubbles in the picture sum up findings of [a real review](#a-real-review).
 
-**[Quick start](#quick-start)** · [A real review](#a-real-review) · [Why not just ask for a review?](#why-not-just-ask-for-a-review) · [How it works](#how-it-works) · [When to use it](#when-to-use-it) · [Settings and details](#settings-and-details)
+**[Quick start](#quick-start)** · [With OpenSpec](#with-openspec) · [A real review](#a-real-review) · [Why not just ask for a review?](#why-not-just-ask-for-a-review) · [How it works](#how-it-works) · [When to use it](#when-to-use-it) · [Settings and details](#settings-and-details)
 
 On my blog: [why I check big plans](https://nomagic.dev/posts/converging-review/), [the workflow this skill is part of](https://nomagic.dev/posts/agent-workflow/), and [what that workflow changed, in numbers](https://nomagic.dev/posts/did-ai-make-us-faster/).
 
@@ -25,7 +27,7 @@ If Claude Code asks whether to add the marketplace, which is this repository, pr
 <details>
 <summary>Or copy the files yourself</summary>
 
-This is the way if your Claude Code is older, or if you want to change the skill or its agents. Use one way or the other: with both, `/converging-review` starts the copied skill.
+This is the way if your Claude Code is older, or if you want to change the skill or its agents. Use one way or the other: with both, `/converging-review` starts the copied skill. `npx skills add` is not enough: it copies the skill, but leaves its five agents where Claude Code does not look for them, and the review cannot run without them.
 
 ```bash
 git clone https://github.com/cppmyjob/converging-review.git
@@ -49,19 +51,40 @@ Copy-Item -Force converging-review/agents/cr-*.md ~/.claude/agents/
 
 To check, type `/conv` in Claude Code: the menu offers `converging-review`. Once you start it, the plugin's command reads `/nm:converging-review`; that is the same command. If one of the five agents is missing, the skill says so and stops.
 
-Let Claude write a plan in plan mode. When it asks you to approve the plan, press `Esc` and type:
+**Start with one round.** Ask Claude to write the plan for some big task to a file, and give the skill its path:
 
 ```
-/converging-review until convergence
+/converging-review docs/plan.md
 ```
 
-You stay in plan mode, and the review works there. You get a report after every round and a summary at the end. By then the plan is fixed: ask Claude to show it to you for approval again.
+The skill shows you what it found and asks before it changes the plan. At API prices, one round cost me about $7 to $10 on a real plan of 473 lines at `xhigh` effort, and $1 on the 15-line example below at `medium`.
 
-- **A plan in a file or a folder:** name it, as in `/converging-review docs/plan.md until convergence`.
-- **One round only:** leave out `until convergence`. The skill shows you the findings and asks before it changes the plan.
+**Then go on to the end.** Choose that when the skill asks, or say it at once:
+
+```
+/converging-review docs/plan.md until convergence
+```
+
+You get a report after every round and a summary at the end. By then the plan in the file is fixed. For the same 473 lines the whole review cost $25 at `medium` and $40 at `xhigh`. [Is it worth it?](#why-not-just-ask-for-a-review)
+
+- **A plan in a folder:** give the path of the folder. For OpenSpec, see [below](#with-openspec).
+- **Plan mode:** when Claude asks you to approve the plan, press `Esc` and type `/converging-review`, without a path. You stay in plan mode, and the review works there. Afterwards ask Claude to show you the plan for approval again. In December 2026 plan mode [stopped working for some people](https://github.com/anthropics/claude-code/issues/117134). If you are one of them, use a file.
 - **Stopping:** you can interrupt a review. What has been recorded stays on disk, and the next start on the same plan goes on from there.
 
-Mind the price: the 15-line example below cost $2.81 to review, a real plan of 473 lines $25 at `medium` effort and $40 at `xhigh`. [Is it worth it?](#why-not-just-ask-for-a-review)
+**What did the first round find in your plan?** Please [tell me in an issue](https://github.com/cppmyjob/converging-review/issues/new). One line is enough, and "nothing useful" is an answer too.
+
+## With OpenSpec
+
+An [OpenSpec](https://openspec.dev) change is one plan in several files, and it is easy for them to contradict each other. The skill reviews the whole folder as one plan. Run it after `/openspec-propose` and before `/openspec-apply-change`, with the name of your change:
+
+```
+/converging-review openspec/changes/<name>
+```
+
+The reviewers get `proposal.md`, `design.md`, the specs and `tasks.md` as one text, and the fixes go into the same files. `until convergence` works here too.
+
+- **No `design.md`?** OpenSpec does not always need one, but the `## Context` section is usually there, and without it the Debugger has nothing to work from. Add a short `## Context` to `proposal.md` that says what goes wrong now, and keep `## Why`: `openspec validate` accepts both.
+- **Other notes in the folder,** such as test reports? Every `.md` file in it is taken as part of the plan. List the files you want instead of the folder.
 
 ## A real review
 
@@ -166,10 +189,10 @@ Often that is enough. Open a fresh session, because the one that wrote the plan 
 
 | | One fresh session, asked once | This skill |
 |---|---|---|
-| The plan above, `medium` effort | Both mistakes and the trap, in each of three tries.<br>20 seconds, $0.08 | Both mistakes in each of six reviews, the trap in one of them.<br>2 to 5 minutes, $1.80 to $2.93 |
-| A real plan of 473 lines, `medium` | 5 of the 7 real problems, in each of three tries.<br>3 minutes, $2.50 | 6 of 7.<br>19 minutes, $25 |
+| A real plan of 473 lines, `medium` effort | 5 of the 7 real problems, in each of three tries.<br>3 minutes, $2.50 | 6 of 7.<br>19 minutes, $25 |
 | The same plan, `xhigh` | 5, 5 and 6 of 7.<br>4 minutes, $3 | All 7.<br>35 minutes, $40 |
 | What you end up with | A list | A fixed plan |
+| The 15-line plan above, `medium` | Both mistakes and the trap, in each of three tries.<br>20 seconds, $0.08 | Both mistakes in each of six reviews, the trap in one of them.<br>2 to 5 minutes, $1.80 to $2.93 |
 
 So for a small plan, just ask. On a big one the skill costs ten times as much or more, and this is what you get for it:
 
