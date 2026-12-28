@@ -57,7 +57,7 @@ To check, type `/conv` in Claude Code: the menu offers `converging-review`. Once
 /converging-review docs/plan.md
 ```
 
-The skill shows you what it found and asks before it changes the plan. At API prices, one round cost me about $7 to $10 on a real plan of 473 lines at `xhigh` effort, and $1 on the 15-line example below at `medium`.
+The skill shows you what it found and asks before it changes the plan. At API prices, one round on a real plan of 473 lines cost me about $5 at `medium` effort and $7 to $10 at `xhigh`. On the 15-line example below it was $1 at `medium`.
 
 **Then go on to the end.** Choose that when the skill asks, or say it at once:
 
@@ -68,7 +68,7 @@ The skill shows you what it found and asks before it changes the plan. At API pr
 You get a report after every round and a summary at the end. By then the plan in the file is fixed. For the same 473 lines the whole review cost $25 at `medium` and $40 at `xhigh`. [Is it worth it?](#why-not-just-ask-for-a-review)
 
 - **A plan in a folder:** give the path of the folder. For OpenSpec, see [below](#with-openspec).
-- **Plan mode:** when Claude asks you to approve the plan, press `Esc` and type `/converging-review`, without a path. You stay in plan mode, and the review works there. Afterwards ask Claude to show you the plan for approval again. In December 2026 plan mode [stopped working for some people](https://github.com/anthropics/claude-code/issues/117134). If you are one of them, use a file.
+- **Plan mode:** when Claude asks you to approve the plan, press `Esc` and type `/converging-review`, without a path. You stay in plan mode, and the review works there. Afterwards ask Claude to show you the plan for approval again. In some versions from December 2026 [plan mode is missing](https://github.com/anthropics/claude-code/issues/117134). Then use a file.
 - **Stopping:** you can interrupt a review. What has been recorded stays on disk, and the next start on the same plan goes on from there.
 
 **What did the first round find in your plan?** Please [tell me in an issue](https://github.com/cppmyjob/converging-review/issues/new). One line is enough, and "nothing useful" is an answer too.
@@ -83,7 +83,7 @@ An [OpenSpec](https://openspec.dev) change is one plan in several files, and it 
 
 The reviewers get `proposal.md`, `design.md`, the specs and `tasks.md` as one text, and the fixes go into the same files. `until convergence` works here too.
 
-- **No `design.md`?** OpenSpec does not always need one, but the `## Context` section is usually there, and without it the Debugger has nothing to work from. Add a short `## Context` to `proposal.md` that says what goes wrong now, and keep `## Why`: `openspec validate` accepts both.
+- **No `design.md`?** `## Context` usually lives there. If your change has no such file, add a short `## Context` to `proposal.md` that says what goes wrong now. Without it one of the four reviewers has nothing to work from. Keep `## Why`: `openspec validate` accepts both.
 - **Other notes in the folder,** such as test reports? Every `.md` file in it is taken as part of the plan. List the files you want instead of the folder.
 
 ## A real review
