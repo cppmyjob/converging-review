@@ -88,7 +88,7 @@ With no blocking flag, `gate.mjs begin` writes a context block and names one age
 
 The verifier answers PASS or FAIL per card:
 
-- an applied card passes when the change closes the finding, every claim it writes checks out against the artefact, no other place still states the old version, and nothing next to it broke; extra text fails it only when it makes claims nobody verified;
+- an applied card passes when the change closes the finding, every claim it writes checks out against the artefact and holds in every case the plan allows, no other place still states the old version or promises the opposite, and nothing next to it broke; extra text fails it only when it makes claims nobody verified;
 - a rejected card passes when the recorded evidence really refutes the finding;
 - a deferred card passes when the finding really is out of scope.
 

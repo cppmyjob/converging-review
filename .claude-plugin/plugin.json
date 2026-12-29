@@ -1,7 +1,7 @@
 {
   "name": "nm",
   "displayName": "Converging Review",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Four reviewers pick your plan apart before you build it, the plan is fixed, a fifth agent checks the fixes, and rounds repeat until one leaves nothing to fix.",
   "author": { "name": "cppmyjob" },
   "homepage": "https://github.com/cppmyjob/converging-review#readme",

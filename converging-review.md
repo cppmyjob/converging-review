@@ -364,9 +364,13 @@
   Per applied fix, PASS only if all five hold:
   1. it closes the finding (not reworded, not moved elsewhere);
   2. every statement the added text makes about an artefact is true — the
-     agent opens the artefact; the fixer's evidence is a pointer, not proof;
+     agent opens the artefact; the fixer's evidence is a pointer, not proof.
+     A sentence about what the result does holds in every case the plan itself
+     allows: if the agent can name one where it does not, the fix FAILS, even
+     when the ledger line records that case as not covered;
   3. no other place of the plan still states the old version or contradicts
-     the new one;
+     the new one. A limit written in one place while another still promises
+     the opposite is such a contradiction;
   4. nothing next to it broke, and settled decisions still hold;
   5. it is no bigger than the finding.
 

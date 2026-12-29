@@ -2,6 +2,17 @@
 
 `claude plugin list` shows the version of an installed plugin. The version of a copy is in the first lines of its `SKILL.md`, under `metadata`.
 
+## 2.2.1 (2026-12-29)
+
+"The plan is ready" now means a little more.
+
+**Fixed**
+
+- A review could end with "the plan is ready" while a sentence of the plan was false in a case the review itself had named. The agent that checks the fixes now sends such a fix back: the plan has to cover the case or say that it does not.
+- Reviewers of a later round saw only the first 400 characters of an earlier decision, and the end is often where it says what was left out. They now see all of it.
+
+Copy the agents as well when you update. A review in progress goes on where it was.
+
 ## 2.2.0 (2026-12-27)
 
 One command to install.

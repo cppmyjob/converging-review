@@ -6,7 +6,7 @@ argument-hint: "[plan file(s) | directory | inline-plan-text | empty for auto-de
 allowed-tools: Bash(node ${CLAUDE_SKILL_DIR}/scripts/*) Read Glob Grep WebSearch WebFetch Agent AskUserQuestion
 license: MIT
 metadata:
-  version: "2.2.0"
+  version: "2.2.1"
 ---
 
 # Converging Review

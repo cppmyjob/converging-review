@@ -12,30 +12,35 @@ const ROLES = {
   pm: 'Pre-mortem (On-call) — first-week-in-production pager simulation; operational pain during normal user behaviour. Tests: Evidence (cite past occurrence) + Common-case (≥10% probability in first 7 days). WebSearch / WebFetch allowed for evidence.',
 };
 
+const whole = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const clip = (value, max) => {
-  const flat = String(value ?? '').replace(/\s+/g, ' ').trim();
+  const flat = whole(value);
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 const ticked = ids => (ids && ids.length ? ids.map(id => `\`${id}\``).join(', ') : '(no locus)');
 
-/** One line per settled ledger entry, as shown to reviewers and to the user. */
+/**
+ * One line per settled ledger entry, as shown to reviewers and to the user.
+ * What settles the point is shown whole: a decision often ends with what it leaves out, and a reviewer
+ * who cannot see the end judges by half of it. Evidence is a pointer, so it may be cut.
+ */
 export function ledgerLines(state) {
   const lines = [];
   for (const fix of state.fixes) {
     const gate = fix.status === 'failed' ? ' · gate FAILED' : fix.unverified ? ' · NOT verified by the gate' : '';
     const by = state.fixes.filter(other => [].concat(other.reopens || []).includes(fix.id)).map(other => other.id);
     const head = `[${fix.id} · round ${fix.round} · ${fix.disposition}${gate}${by.length > 0 ? ` · OVERTURNED by ${by.join(', ')}` : ''}]`;
-    const answered = fix.disposition !== 'needs-user' && fix.answer ? ` — user's answer: ${clip(fix.answer, 300)}` : '';
-    const ruling = `${answered}${fix.userDecision ? ` — user decision: ${clip(fix.userDecision, 300)}` : ''}`;
+    const answered = fix.disposition !== 'needs-user' && fix.answer ? ` — user's answer: ${whole(fix.answer)}` : '';
+    const ruling = `${answered}${fix.userDecision ? ` — user decision: ${whole(fix.userDecision)}` : ''}`;
     if (fix.disposition === 'applied') {
-      lines.push(`- ${head} ${ticked(fix.loci)} — ${clip(fix.decision, 400)} — evidence: ${clip((fix.evidence || []).join(' | '), 400)}${ruling}`);
+      lines.push(`- ${head} ${ticked(fix.loci)} — ${whole(fix.decision)} — evidence: ${clip((fix.evidence || []).join(' | '), 400)}${ruling}`);
     } else if (fix.disposition === 'rejected') {
-      lines.push(`- ${head} findings ${fix.findings.join(', ')} — rejected: ${clip(fix.reason, 300)} — evidence: ${clip((fix.evidence || []).join(' | '), 300)}${ruling}`);
+      lines.push(`- ${head} findings ${fix.findings.join(', ')} — rejected: ${whole(fix.reason)} — evidence: ${clip((fix.evidence || []).join(' | '), 300)}${ruling}`);
     } else if (fix.disposition === 'deferred') {
-      lines.push(`- ${head} findings ${fix.findings.join(', ')} — not fixed in this plan: ${clip(fix.reason, 300)}${ruling}`);
+      lines.push(`- ${head} findings ${fix.findings.join(', ')} — not fixed in this plan: ${whole(fix.reason)}${ruling}`);
     } else if (fix.disposition === 'needs-user') {
-      const answer = fix.answered ? `answered: ${clip(fix.answer, 300)}` : fix.userDecision ? 'closed' : 'OPEN — waiting for the user';
-      lines.push(`- ${head} question: ${clip(fix.question, 300)} — ${answer}${ruling}`);
+      const answer = fix.answered ? `answered: ${whole(fix.answer)}` : fix.userDecision ? 'closed' : 'OPEN — waiting for the user';
+      lines.push(`- ${head} question: ${whole(fix.question)} — ${answer}${ruling}`);
     }
   }
   return lines;
